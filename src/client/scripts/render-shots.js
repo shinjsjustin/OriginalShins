@@ -28,6 +28,8 @@ const SECONDS_PER_DAY = 86400;
 // | { tap: sel } (hit-tests, then a real mouse press at the centre)
 // | { hit: sel } (fails unless the element at sel's centre is sel or inside it)
 // | { scrollTo: y | 'bottom' } | { gone: sel } | { expectScrollY: [min, max] }.
+// A state with viewportOnly: true is shot as the visible viewport at its scroll
+// position, so fixed chrome sits where the reader sees it; others are full page.
 // Each phase is a table of states; P3 adds its own key.
 // The left slot is hidden on a phone until the switcher's Compare is pressed.
 const OPEN_LEFT_SLOT_ON_PHONE = { click: '.analyze-switcher-button:first-child', phoneOnly: true };
@@ -135,7 +137,7 @@ const PHASES = {
                 { expectScrollY: [880, 920], ...PHONE },
             ],
         },
-    ],
+    ].map((state) => ({ ...state, viewportOnly: true })),
     p3: [
         {
             name: 'analyze-scrolls-covering',
@@ -351,6 +353,17 @@ const runStep = async (cdp, sessionId, step) => {
     return cdp.send('Input.insertText', { text }, sessionId);
 };
 
+// Full page from the top, or (viewportOnly) exactly what the viewport shows now.
+const captureOptions = async (cdp, sessionId, state, viewport) => {
+    if (state.viewportOnly) return { format: 'png' };
+    const height = await evaluate(cdp, sessionId, 'Math.ceil(document.documentElement.scrollHeight)');
+    return {
+        format: 'png',
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width: viewport.width, height: Math.max(height, viewport.height), scale: 1 },
+    };
+};
+
 const shoot = async (cdp, origin, state, viewportName, outDir) => {
     const viewport = VIEWPORTS[viewportName];
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -367,12 +380,7 @@ const shoot = async (cdp, origin, state, viewportName, outDir) => {
         for (const step of state.steps.filter((s) => !s.phoneOnly || viewportName === 'phone')) await runStep(cdp, sessionId, step);
         await sleep(300);
 
-        const height = await evaluate(cdp, sessionId, 'Math.ceil(document.documentElement.scrollHeight)');
-        const { data } = await cdp.send('Page.captureScreenshot', {
-            format: 'png',
-            captureBeyondViewport: true,
-            clip: { x: 0, y: 0, width: viewport.width, height: Math.max(height, viewport.height), scale: 1 },
-        }, sessionId);
+        const { data } = await cdp.send('Page.captureScreenshot', await captureOptions(cdp, sessionId, state, viewport), sessionId);
         fs.writeFileSync(path.join(outDir, `${state.name}-${viewportName}.png`), Buffer.from(data, 'base64'));
     } finally {
         await cdp.send('Target.closeTarget', { targetId });
