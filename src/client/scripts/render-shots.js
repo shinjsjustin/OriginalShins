@@ -397,6 +397,8 @@ const main = async () => {
 
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-shots-'));
     const outDir = path.join(REPO_ROOT, 'render-shots', phase);
+    // Empty first so every file left in the folder comes from this run.
+    fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     const port = await freePort();
     let server;
