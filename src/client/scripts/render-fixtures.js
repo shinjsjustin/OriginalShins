@@ -9,7 +9,7 @@ const BOOKS = [
     { id: 1, name: 'Genesis', abbrev: 'Gen', testament: 'OT', canonicalOrder: 1, chapters: chaptersOf([5, 5, 5]) },
     { id: 19, name: 'Psalms', abbrev: 'Ps', testament: 'OT', canonicalOrder: 19, chapters: chaptersOf(Array(23).fill(6)) },
     { id: 40, name: 'Matthew', abbrev: 'Matt', testament: 'NT', canonicalOrder: 40, chapters: chaptersOf([6, 6, 6]) },
-    { id: 43, name: 'John', abbrev: 'John', testament: 'NT', canonicalOrder: 43, chapters: chaptersOf([6, 6, 8, 6]) },
+    { id: 43, name: 'John', abbrev: 'John', testament: 'NT', canonicalOrder: 43, chapters: chaptersOf([6, 6, 8, 6, 6, 6, 6, 6, 6, 6, 6, 6, 38]) },
     { id: 45, name: 'Romans', abbrev: 'Rom', testament: 'NT', canonicalOrder: 45, chapters: chaptersOf([5, 5, 5, 5, 5]) },
 ].map((book) => ({ ...book, chapterCount: book.chapters.length }));
 

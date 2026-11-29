@@ -20,13 +20,27 @@ const VIEWPORTS = {
 };
 const WAIT_TIMEOUT_MS = 10000;
 const POLL_MS = 50;
+const HIT_SETTLE_POLLS = 10;
 const SECONDS_PER_DAY = 86400;
 
 // A step with phoneOnly: true is skipped on the desktop viewport.
-// Steps: { click: sel } | { type: [sel, text] } | { wait: sel } | { waitText: [sel, text] }.
+// Steps: { click: sel } | { type: [sel, text] } | { wait: sel } | { waitText: [sel, text] }
+// | { tap: sel } (hit-tests, then a real mouse press at the centre)
+// | { hit: sel } (fails unless the element at sel's centre is sel or inside it)
+// | { scrollTo: y | 'bottom' } | { gone: sel } | { expectScrollY: [min, max] }.
 // Each phase is a table of states; P3 adds its own key.
 // The left slot is hidden on a phone until the switcher's Compare is pressed.
 const OPEN_LEFT_SLOT_ON_PHONE = { click: '.analyze-switcher-button:first-child', phoneOnly: true };
+
+const PHONE = { phoneOnly: true };
+const PRIMARY = '.analyze-panel--primary';
+const SWITCHER_BUTTONS = ['Compare', 'Passage', 'Notes'].map(
+    (label, i) => `.analyze-switcher-button:nth-child(${i + 1})`,
+);
+const VERSE_NUMBER = (n) => `${PRIMARY} .analyze-verse-number[aria-label="Verse ${n}"]`;
+const PHONE_PAGE_URL = '/analyze?l=43.13&r=40.1';
+const PHONE_PAGE_READY = [{ waitText: ['.analyze-phone-strip', 'John 13'], ...PHONE }, { wait: VERSE_NUMBER(1) }];
+const PHONE_PAGE_AVATAR = { hit: '.profile-icon', ...PHONE };
 
 const PHASES = {
     p2: [
@@ -52,6 +66,73 @@ const PHASES = {
                 { click: '.scrolls-answer-actions button' },
                 { wait: '.scrolls-status' },
                 { waitText: ['.scrolls-row[aria-expanded="true"] .scrolls-row-meta', '2 of 2 answered'] },
+            ],
+        },
+    ],
+    'phone-page': [
+        { name: 'passage-top', url: PHONE_PAGE_URL, steps: [...PHONE_PAGE_READY, PHONE_PAGE_AVATAR, { hit: VERSE_NUMBER(1) }] },
+        {
+            name: 'passage-scrolled',
+            url: PHONE_PAGE_URL,
+            steps: [...PHONE_PAGE_READY, { scrollTo: 600, ...PHONE }, PHONE_PAGE_AVATAR],
+        },
+        {
+            name: 'selection',
+            url: PHONE_PAGE_URL,
+            steps: [
+                ...PHONE_PAGE_READY,
+                { tap: VERSE_NUMBER(1) },
+                { tap: VERSE_NUMBER(2) },
+                { hit: '.analyze-selection-button--primary' },
+                { hit: '.analyze-selection-tray-actions .analyze-selection-button:last-child' },
+                ...SWITCHER_BUTTONS.map((hit) => ({ hit, ...PHONE })),
+            ],
+        },
+        {
+            name: 'selection-cleared',
+            url: PHONE_PAGE_URL,
+            steps: [
+                ...PHONE_PAGE_READY,
+                { tap: VERSE_NUMBER(1) },
+                { tap: VERSE_NUMBER(2) },
+                { tap: '.analyze-selection-tray-actions .analyze-selection-button:last-child' },
+                { gone: '.analyze-selection-tray' },
+            ],
+        },
+        {
+            name: 'menu-open',
+            url: PHONE_PAGE_URL,
+            steps: [...PHONE_PAGE_READY, { tap: '.profile-icon' }, { hit: '.profile-panel .industrial-button' }],
+        },
+        {
+            name: 'passage-bottom',
+            url: PHONE_PAGE_URL,
+            steps: [
+                ...PHONE_PAGE_READY,
+                { scrollTo: 'bottom', ...PHONE },
+                { hit: `${PRIMARY} .analyze-footer-button[aria-label="Previous chapter"]`, ...PHONE },
+                { hit: `${PRIMARY} .analyze-footer-button[aria-label="Next chapter"]`, ...PHONE },
+            ],
+        },
+        {
+            name: 'notes',
+            url: PHONE_PAGE_URL,
+            steps: [...PHONE_PAGE_READY, { tap: SWITCHER_BUTTONS[2], ...PHONE }, { wait: '.analyze-panel--notes:not([hidden])', ...PHONE }],
+        },
+        {
+            name: 'compare',
+            url: PHONE_PAGE_URL,
+            steps: [...PHONE_PAGE_READY, { tap: SWITCHER_BUTTONS[0], ...PHONE }],
+        },
+        {
+            name: 'scroll-kept',
+            url: PHONE_PAGE_URL,
+            steps: [
+                ...PHONE_PAGE_READY,
+                { scrollTo: 900, ...PHONE },
+                { tap: SWITCHER_BUTTONS[2], ...PHONE },
+                { tap: SWITCHER_BUTTONS[1], ...PHONE },
+                { expectScrollY: [880, 920], ...PHONE },
             ],
         },
     ],
@@ -201,7 +282,63 @@ const waitForText = async (cdp, sessionId, selector, text) => {
     throw new Error(`timed out waiting for "${text}" in ${selector}`);
 };
 
+const centreOf = (selector) => `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const top = document.elementFromPoint(x, y);
+    return { x, y, isHit: !!top && (top === el || el.contains(top)), covered: top ? top.className || top.tagName : 'nothing' };
+})()`;
+
+const hitTest = async (cdp, sessionId, selector) => {
+    await waitFor(cdp, sessionId, selector);
+    // A rising tray is briefly offset; a control that is truly covered stays covered.
+    let centre = await evaluate(cdp, sessionId, centreOf(selector));
+    for (let i = 0; i < HIT_SETTLE_POLLS && !centre.isHit; i += 1) {
+        await sleep(POLL_MS);
+        centre = await evaluate(cdp, sessionId, centreOf(selector));
+    }
+    if (!centre.isHit) throw new Error(`${selector} is covered at its centre by ${centre.covered}`);
+    return centre;
+};
+
+const tap = async (cdp, sessionId, selector) => {
+    const { x, y } = await hitTest(cdp, sessionId, selector);
+    const press = { x, y, button: 'left', clickCount: 1 };
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press }, sessionId);
+};
+
+const waitUntil = async (cdp, sessionId, expression, failure) => {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+        if (await evaluate(cdp, sessionId, expression)) return;
+        await sleep(POLL_MS);
+    }
+    throw new Error(failure);
+};
+
 const runStep = async (cdp, sessionId, step) => {
+    if (step.tap) return tap(cdp, sessionId, step.tap);
+    if (step.hit) return hitTest(cdp, sessionId, step.hit);
+    if (step.scrollTo !== undefined) {
+        const y = step.scrollTo === 'bottom' ? 'document.documentElement.scrollHeight' : step.scrollTo;
+        await evaluate(cdp, sessionId, `window.scrollTo(0, ${y})`);
+        return sleep(200);
+    }
+    if (step.gone) {
+        return waitUntil(cdp, sessionId, `!document.querySelector(${JSON.stringify(step.gone)})`, `${step.gone} is still there`);
+    }
+    if (step.expectScrollY) {
+        const [min, max] = step.expectScrollY;
+        return waitUntil(
+            cdp, sessionId, `window.scrollY >= ${min} && window.scrollY <= ${max}`,
+            `scrollY is not within ${min}-${max}`,
+        );
+    }
     if (step.wait) return waitFor(cdp, sessionId, step.wait);
     if (step.waitText) return waitForText(cdp, sessionId, ...step.waitText);
     if (step.click) {
