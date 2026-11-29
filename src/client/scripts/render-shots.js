@@ -3,6 +3,7 @@
 // Builds the client against a local fixture API, serves it, drives headless
 // Chrome over CDP and writes render-shots/<phase>/<state>-<phone|desktop>.png
 // at the repo root. Exits 1 if any state fails.
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -27,7 +28,11 @@ const SECONDS_PER_DAY = 86400;
 // Steps: { click: sel } | { type: [sel, text] } | { wait: sel } | { waitText: [sel, text] }
 // | { tap: sel } (hit-tests, then a real mouse press at the centre)
 // | { hit: sel } (fails unless the element at sel's centre is sel or inside it)
-// | { scrollTo: y | 'bottom' } | { gone: sel } | { expectScrollY: [min, max] }.
+// | { scrollTo: y | 'bottom' } | { gone: sel } | { expectScrollY: [min, max] }
+// | { below: [sel, ref] } (fails unless sel's top is at or below ref's bottom)
+// | { noneVisible: sel } | { someVisible: sel } | { tapInView: sel } (taps the first
+// match that sits clear of the fixed chrome).
+// phoneOnly steps are skipped on desktop; desktopOnly steps are skipped on a phone.
 // A state with viewportOnly: true is shot as the visible viewport at its scroll
 // position, so fixed chrome sits where the reader sees it; others are full page.
 // Each phase is a table of states; P3 adds its own key.
@@ -35,6 +40,9 @@ const SECONDS_PER_DAY = 86400;
 const OPEN_LEFT_SLOT_ON_PHONE = { click: '.analyze-switcher-button:first-child', phoneOnly: true };
 
 const PHONE = { phoneOnly: true };
+const DESKTOP = { desktopOnly: true };
+// Phases whose phone shots must all differ, so a stale or unchanged shot cannot pass.
+const DISTINCT_PHONE_SHOTS = new Set(['phone-title']);
 const PRIMARY = '.analyze-panel--primary';
 const SWITCHER_BUTTONS = ['Compare', 'Passage', 'Notes'].map(
     (label, i) => `.analyze-switcher-button:nth-child(${i + 1})`,
@@ -43,6 +51,13 @@ const VERSE_NUMBER = (n) => `${PRIMARY} .analyze-verse-number[aria-label="Verse 
 const PHONE_PAGE_URL = '/analyze?l=43.13&r=40.1';
 const PHONE_PAGE_READY = [{ waitText: ['.analyze-phone-strip', 'John 13'], ...PHONE }, { wait: VERSE_NUMBER(1) }];
 const PHONE_PAGE_AVATAR = { hit: '.profile-icon', ...PHONE };
+const TITLE_URL = '/analyze?l=43.13&r=40.1';
+const STRIP = '.analyze-phone-strip';
+const HEADER = '.analyze-panel-header';
+const TOGGLE_COMPARE = '.analyze-left-switch button:first-child';
+const TOGGLE_SCROLLS = '.analyze-left-switch button:last-child';
+const TITLE_READY = [{ waitText: [STRIP, 'John 13'], ...PHONE }, { wait: VERSE_NUMBER(1) }];
+const TITLE_AVATAR = { hit: '.profile-icon', ...PHONE };
 
 const PHASES = {
     p2: [
@@ -137,6 +152,59 @@ const PHASES = {
                 { expectScrollY: [880, 920], ...PHONE },
             ],
         },
+    ].map((state) => ({ ...state, viewportOnly: true })),
+    'phone-title': [
+        { name: 'passage-top', url: TITLE_URL, steps: [
+            ...TITLE_READY,
+            { noneVisible: HEADER, ...PHONE },
+            { someVisible: HEADER, ...DESKTOP },
+            { someVisible: '.analyze-left-switch', ...DESKTOP },
+            { below: [VERSE_NUMBER(1), STRIP], ...PHONE },
+            TITLE_AVATAR,
+        ] },
+        { name: 'notes', url: TITLE_URL, steps: [
+            ...TITLE_READY,
+            { tap: SWITCHER_BUTTONS[2], ...PHONE },
+            { waitText: [STRIP, 'John 13 notes'], ...PHONE },
+            { wait: '.analyze-panel--notes:not([hidden])' },
+            { noneVisible: HEADER, ...PHONE },
+            { someVisible: HEADER, ...DESKTOP },
+            { below: ['.analyze-panel--notes .analyze-panel-body', STRIP], ...PHONE },
+            TITLE_AVATAR,
+        ] },
+        { name: 'compare', url: TITLE_URL, steps: [
+            ...TITLE_READY,
+            { tap: SWITCHER_BUTTONS[0], ...PHONE },
+            { waitText: [STRIP, 'Matthew 1'], ...PHONE },
+            { hit: TOGGLE_COMPARE },
+            { hit: TOGGLE_SCROLLS },
+            TITLE_AVATAR,
+        ] },
+        { name: 'scrolls', url: '/analyze?l=43.3&r=40.1', steps: [
+            { wait: VERSE_NUMBER(1) },
+            { tap: SWITCHER_BUTTONS[0], ...PHONE },
+            { tap: TOGGLE_SCROLLS },
+            { wait: '.analyze-scrolls-panel .scrolls-block' },
+            { waitText: [STRIP, 'Born again'], ...PHONE },
+            { noneVisible: HEADER, ...PHONE },
+            { hit: TOGGLE_COMPARE },
+            { hit: TOGGLE_SCROLLS },
+            TITLE_AVATAR,
+        ] },
+        { name: 'scroll-kept-note', url: TITLE_URL, steps: [
+            ...TITLE_READY,
+            { scrollTo: 900, ...PHONE },
+            { tapInView: `${PRIMARY} .analyze-verse-number`, ...PHONE },
+            { tap: '.analyze-selection-button--primary', ...PHONE },
+            { wait: '.analyze-panel--notes:not([hidden]) .analyze-editor', ...PHONE },
+            { tap: '.analyze-editor-toolbar .analyze-editor-button:nth-child(2)', ...PHONE },
+            { type: ['#note-title', 'The teacher washes feet'], ...PHONE },
+            { type: ['#note-body', 'Service is the shape of his love.'], ...PHONE },
+            { tap: '.analyze-editor-actions .analyze-editor-button--primary', ...PHONE },
+            { waitText: ['.analyze-editor-title', 'The teacher washes feet'], ...PHONE },
+            { tap: SWITCHER_BUTTONS[1], ...PHONE },
+            { expectScrollY: [880, 920], ...PHONE },
+        ] },
     ].map((state) => ({ ...state, viewportOnly: true })),
     p3: [
         {
@@ -306,13 +374,36 @@ const hitTest = async (cdp, sessionId, selector) => {
     return centre;
 };
 
-const tap = async (cdp, sessionId, selector) => {
-    const { x, y } = await hitTest(cdp, sessionId, selector);
+const pressAt = async (cdp, sessionId, { x, y }) => {
     const press = { x, y, button: 'left', clickCount: 1 };
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press }, sessionId);
 };
+
+const tap = async (cdp, sessionId, selector) => pressAt(cdp, sessionId, await hitTest(cdp, sessionId, selector));
+
+// Clear of the fixed strip above and the switcher below.
+const CHROME_CLEARANCE_PX = 120;
+const tapInView = async (cdp, sessionId, selector) => {
+    await waitFor(cdp, sessionId, selector);
+    const point = await evaluate(cdp, sessionId, `(() => {
+        const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => {
+            const r = e.getBoundingClientRect();
+            return r.top >= ${CHROME_CLEARANCE_PX} && r.bottom <= window.innerHeight - ${CHROME_CLEARANCE_PX};
+        });
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!point) throw new Error(`no ${selector} is in view`);
+    return pressAt(cdp, sessionId, point);
+};
+
+const VISIBLE_COUNT = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+}).length`;
 
 const waitUntil = async (cdp, sessionId, expression, failure) => {
     const deadline = Date.now() + WAIT_TIMEOUT_MS;
@@ -326,6 +417,26 @@ const waitUntil = async (cdp, sessionId, expression, failure) => {
 const runStep = async (cdp, sessionId, step) => {
     if (step.tap) return tap(cdp, sessionId, step.tap);
     if (step.hit) return hitTest(cdp, sessionId, step.hit);
+    if (step.tapInView) return tapInView(cdp, sessionId, step.tapInView);
+    if (step.noneVisible) {
+        const count = await evaluate(cdp, sessionId, VISIBLE_COUNT(step.noneVisible));
+        if (count > 0) throw new Error(`${count} ${step.noneVisible} should not be visible`);
+        return undefined;
+    }
+    if (step.someVisible) {
+        await waitFor(cdp, sessionId, step.someVisible);
+        if (!(await evaluate(cdp, sessionId, VISIBLE_COUNT(step.someVisible)))) {
+            throw new Error(`${step.someVisible} is not visible`);
+        }
+        return undefined;
+    }
+    if (step.below) {
+        const [selector, ref] = step.below;
+        await waitFor(cdp, sessionId, selector);
+        await waitFor(cdp, sessionId, ref);
+        const probe = `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top >= document.querySelector(${JSON.stringify(ref)}).getBoundingClientRect().bottom - 0.5`;
+        return waitUntil(cdp, sessionId, probe, `${selector} starts above the bottom of ${ref}`);
+    }
     if (step.scrollTo !== undefined) {
         const y = step.scrollTo === 'bottom' ? 'document.documentElement.scrollHeight' : step.scrollTo;
         await evaluate(cdp, sessionId, `window.scrollTo(0, ${y})`);
@@ -377,7 +488,8 @@ const shoot = async (cdp, origin, state, viewportName, outDir) => {
             source: `localStorage.setItem('token', ${JSON.stringify(unsignedToken())});`,
         }, sessionId);
         await cdp.send('Page.navigate', { url: `${origin}${state.url}` }, sessionId);
-        for (const step of state.steps.filter((s) => !s.phoneOnly || viewportName === 'phone')) await runStep(cdp, sessionId, step);
+        const applies = (s) => (!s.phoneOnly || viewportName === 'phone') && (!s.desktopOnly || viewportName === 'desktop');
+        for (const step of state.steps.filter(applies)) await runStep(cdp, sessionId, step);
         await sleep(300);
 
         const { data } = await cdp.send('Page.captureScreenshot', await captureOptions(cdp, sessionId, state, viewport), sessionId);
@@ -385,6 +497,21 @@ const shoot = async (cdp, origin, state, viewportName, outDir) => {
     } finally {
         await cdp.send('Target.closeTarget', { targetId });
     }
+};
+
+// Returns 1 when two phone shots in outDir are the same bytes.
+const reportIdenticalPhoneShots = (outDir) => {
+    const seen = new Map();
+    let clashes = 0;
+    for (const file of fs.readdirSync(outDir).filter((f) => f.endsWith('-phone.png'))) {
+        const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, file))).digest('hex');
+        if (seen.has(hash)) {
+            console.error(`FAIL ${file} is byte-identical to ${seen.get(hash)}`);
+            clashes = 1;
+        }
+        seen.set(hash, file);
+    }
+    return clashes;
 };
 
 const main = async () => {
@@ -434,6 +561,7 @@ const main = async () => {
         if (server) server.close();
         fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
+    if (failures === 0 && DISTINCT_PHONE_SHOTS.has(phase)) failures += reportIdenticalPhoneShots(outDir);
     return failures === 0 ? 0 : 1;
 };
 

@@ -1,5 +1,6 @@
 // Canned API answers for the headless render script. Stateful only where a
-// state needs it: saving an answer is echoed back and kept for the next read.
+// state needs it: saving an answer is echoed back and kept for the next read,
+// and notes are created, anchored, edited and listed back.
 
 const FIXTURE_BOOKS = { GENESIS: 1, MATTHEW: 40, JOHN: 43, PSALMS: 19, ROMANS: 45 };
 
@@ -105,8 +106,32 @@ const toSummary = ({ blocks, ...scroll }) => {
     };
 };
 
+const NOTE_TIME = '2026-11-19T10:00:00.000Z';
+
 const createFixtureApi = () => {
     const scrolls = buildScrolls();
+    const notes = [];
+    let nextNoteId = 1;
+    let nextReferenceId = 1;
+
+    const addReference = (note, reference) => {
+        const book = BOOKS.find((b) => b.id === reference.bookId);
+        const { verses } = chapterPayload(book, reference.chapter);
+        const verseIndexOf = (n) => verses.find((v) => v.verse === n).verseIndex;
+        note.references.push({
+            id: nextReferenceId++,
+            ...reference,
+            startIndex: verseIndexOf(reference.startVerse),
+            endIndex: verseIndexOf(reference.endVerse),
+        });
+    };
+    const notesFor = (bookId, chapter) => {
+        const touches = (note) => note.references.some((r) => r.bookId === bookId && r.chapter === chapter);
+        return {
+            notes: notes.filter(touches),
+            unreferenced: notes.filter((n) => n.references.length === 0),
+        };
+    };
 
     // Resolves to { status, body } for an /api path (the prefix already stripped).
     return (method, path, body) => {
@@ -124,7 +149,31 @@ const createFixtureApi = () => {
                 ? { status: 200, body: chapterPayload(book, number) }
                 : { status: 404, body: { error: 'Chapter not found' } };
         }
-        if (method === 'GET' && path.startsWith('/notes?')) return { status: 200, body: { notes: [], unreferenced: [] } };
+        const notesQuery = path.match(/^\/notes\?bookId=(\d+)&chapter=(\d+)$/);
+        if (method === 'GET' && notesQuery) {
+            return { status: 200, body: notesFor(Number(notesQuery[1]), Number(notesQuery[2])) };
+        }
+        if (method === 'POST' && path === '/notes') {
+            const note = {
+                id: nextNoteId++, title: body.title || '', body: body.body || '',
+                createdAt: NOTE_TIME, updatedAt: NOTE_TIME, references: [], ideas: [], topics: [],
+            };
+            if (body.reference) addReference(note, body.reference);
+            notes.push(note);
+            return { status: 201, body: { note } };
+        }
+        const noteMatch = path.match(/^\/notes\/(\d+)(\/references)?$/);
+        const note = noteMatch && notes.find((n) => n.id === Number(noteMatch[1]));
+        if (noteMatch && !note) return { status: 404, body: { error: 'Not found' } };
+        if (note && method === 'POST' && noteMatch[2]) {
+            addReference(note, body);
+            return { status: 201, body: { note } };
+        }
+        if (note && method === 'PATCH' && !noteMatch[2]) {
+            Object.assign(note, { ...(body.title !== undefined && { title: body.title }), ...(body.body !== undefined && { body: body.body }), updatedAt: NOTE_TIME });
+            return { status: 200, body: { note } };
+        }
+        if (note && method === 'GET' && !noteMatch[2]) return { status: 200, body: { note } };
         if (method === 'GET' && path === '/ideas') return { status: 200, body: { ideas: [] } };
         if (method === 'GET' && path.startsWith('/chapter-ideas?')) return { status: 200, body: { ideas: [] } };
         if (path === '/user/location') return { status: 200, body: { location: null } };
