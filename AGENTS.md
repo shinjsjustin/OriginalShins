@@ -470,15 +470,21 @@ list. A scroll picked from the list opens in place and stays until the centre
 chapter changes. `leftPanel.js` decides which of those to show.
 `ScrollsPanel` hosts `ScrollView` unchanged.
 
-On a phone the switcher's Compare slot holds the same switch
-(`LeftPanelSwitch`), so Compare and Scrolls share that one slot.
+On a phone the Compare | Scrolls switch (`LeftPanelSwitch`) sits in the title
+strip while Compare or Scrolls shows, not in the switcher's Compare slot.
 
 ### The phone page scrolls as one page
 
 On a phone the **window** scrolls, not a box inside each panel. The title strip
-(`PhoneTitleStrip.js`, naming the passage showing), the selection tray and the
-switcher are **fixed** over that page, and padding on the page reserves their
-room, safe-area insets included, so nothing ends up under the notch or home bar.
+(`PhoneTitleStrip.js`), the selection tray and the switcher are **fixed** over
+that page, and padding on the page reserves their room, safe-area insets
+included, so nothing ends up under the notch or home bar.
+
+The strip is the **only title** on a phone. The boxed panel headers are not
+drawn: the panels take `showHeader`, which is false on a phone. The strip's
+wording follows the panel showing (`phoneStripTitle`, `scrollsStripTitle`):
+Passage "John 13", Notes "John 13 notes", Compare "Matthew 1", and Scrolls the
+open scroll's title, or "Scrolls" while listing.
 
 Each panel keeps its own place: `usePageScroll` records the window's scroll per
 panel and chapter while that panel shows, and restores it when the panel
