@@ -19,7 +19,12 @@ export const parsePhonePanel = value => (
     PHONE_PANELS.includes(value) ? value : DEFAULT_PHONE_PANEL
 );
 
-// Scrolls shows in the Compare slot but follows the primary chapter.
-export const phoneStripTitle = (books, panel, side, primary, compare) => (
-    describePosition(books, panel === 'compare' && side !== 'scrolls' ? compare : primary)
-);
+// The strip is the phone's only panel title. Scrolls shows in the Compare slot,
+// so there it names the scroll rather than a passage.
+export const phoneStripTitle = (books, panel, side, primary, compare, scrollsTitle) => {
+    if (panel === 'compare') {
+        return side === 'scrolls' ? scrollsTitle : describePosition(books, compare);
+    }
+    const passage = describePosition(books, primary);
+    return panel === 'notes' ? `${passage} notes` : passage;
+};

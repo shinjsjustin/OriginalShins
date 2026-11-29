@@ -1,4 +1,29 @@
-import { parseLeftPanel, scrollsPanelView } from './leftPanel';
+import { parseLeftPanel, scrollsPanelView, scrollsStripTitle } from './leftPanel';
+
+describe('scrollsStripTitle', () => {
+    const covering = { id: 3, title: 'Covering study' };
+    const scrolls = [{ id: 8, title: 'Picked study' }, { id: 9, title: 'Other' }];
+
+    it('names the covering scroll', () => {
+        expect(scrollsStripTitle({ kind: 'scroll', id: 3, isCovering: true }, covering, scrolls)).toBe('Covering study');
+    });
+
+    it('names a picked scroll from the list', () => {
+        expect(scrollsStripTitle({ kind: 'scroll', id: 8 }, covering, scrolls)).toBe('Picked study');
+    });
+
+    it('prefers the covering scroll when ids match', () => {
+        expect(scrollsStripTitle({ kind: 'scroll', id: 3 }, covering, [{ id: 3, title: 'Stale' }])).toBe('Covering study');
+    });
+
+    it.each([
+        ['while listing', { kind: 'browse' }, covering, scrolls],
+        ['when the id is unknown', { kind: 'scroll', id: 99 }, null, scrolls],
+        ['when nothing has loaded', { kind: 'scroll', id: 8 }, null, null],
+    ])('reads Scrolls %s', (_label, view, cover, list) => {
+        expect(scrollsStripTitle(view, cover, list)).toBe('Scrolls');
+    });
+});
 
 test.each([
     ['scrolls', 'scrolls'],

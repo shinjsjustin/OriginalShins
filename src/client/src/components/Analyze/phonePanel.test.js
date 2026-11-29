@@ -38,12 +38,13 @@ describe('phonePanel', () => {
 
         it.each([
             ['compare', 'compare', 'Matthew 5'],
-            ['compare', 'scrolls', 'Genesis 3'],
+            ['compare', 'scrolls', 'Jonah study'],
             ['primary', 'compare', 'Genesis 3'],
-            ['notes', 'compare', 'Genesis 3'],
-            ['notes', 'scrolls', 'Genesis 3'],
+            ['primary', 'scrolls', 'Genesis 3'],
+            ['notes', 'compare', 'Genesis 3 notes'],
+            ['notes', 'scrolls', 'Genesis 3 notes'],
         ])('on %s with side %s reads %s', (panel, side, expected) => {
-            expect(phoneStripTitle(books, panel, side, primary, compare)).toBe(expected);
+            expect(phoneStripTitle(books, panel, side, primary, compare, 'Jonah study')).toBe(expected);
         });
     });
 });
