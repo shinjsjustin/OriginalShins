@@ -166,16 +166,11 @@ BibleApp/
                 │   ├── useActiveNote.js    # Which note the editor is showing
                 │   ├── useSelectedVerses.js# The page's one verse selection
                 │   ├── useSavedLocation.js # Reads the saved location on arrival, writes it as the reader moves
-                │   ├── readerGestures.js   # Pure: classifyTouch, tapZone, exceedsSlop and the gesture constants
-                │   ├── readerTextSize.js   # Pure: the allowed text sizes and the localStorage read/clamp
-                │   ├── readerSelection.js  # Pure: reader selection and removal rules, which anchors Remove may delete
-                │   ├── useReaderTextSize.js# The reader's text size, persisted in localStorage
-                │   ├── useWakeLock.js      # Holds the screen awake while the reader is open; no-op where unsupported
-                │   ├── useChapterScroll.js # Remembers each chapter's scroll position for the session
-                │   ├── useChapter.js       # Loads one chapter's payload; refetches when notes revision bumps
-                │   ├── useReaderMode.js    # Reads/writes ?read=1: open pushes, close drops the param
-                │   ├── Reader.js           # The full-screen reader: gestures, selection, text size
-                │   └── ReaderSheet.js      # The reader's bottom sheet: the four selection actions
+                │   ├── pageScroll.js       # Per-panel window scroll positions, kept in memory for the session
+                │   ├── usePageScroll.js    # Records and restores the window scroll for the visible phone panel
+                │   ├── usePhonePanel.js    # Reads/writes ?panel= on a phone; inert on desktop
+                │   ├── PhoneTitleStrip.js  # Fixed strip naming the passage the phone is showing
+                │   └── useChapter.js       # Loads one chapter's payload; refetches when notes revision bumps
                 ├── Thoughts/           # /thoughts — the three tiers as one canvas, scoped to one book
                 │   ├── Thoughts.js         # Page shell; owns which card is selected
                 │   ├── TopBar.js           # Reset View, the two Create buttons, the crumb
@@ -450,6 +445,12 @@ creating a note from a selection and adding a passage to a note all go to
 **Notes**, where the result is. Add passage goes to **Passage**, where the
 verses to pick are.
 
+Which panel shows is the URL's `?panel=` (`PANEL_PARAM`, read by
+`usePhonePanel`): `compare` or `notes`, with Passage the default and no param.
+An automatic jump into Notes **pushes** history, so Back returns to the passage;
+a tap on the switcher **replaces** it, since choosing a tab is not somewhere
+the reader navigated to. Desktop never reads the param and never writes it.
+
 jsdom has no `window.matchMedia`, so `usePhoneLayout` reports desktop when it is
 missing. Existing tests therefore stay on the desktop tree unless a test stubs
 `matchMedia` to ask for the phone one.
@@ -472,37 +473,20 @@ chapter changes. `leftPanel.js` decides which of those to show.
 On a phone the switcher's Compare slot holds the same switch
 (`LeftPanelSwitch`), so Compare and Scrolls share that one slot.
 
-### Full-screen reader
+### The phone page scrolls as one page
 
-On a phone only, a **Full screen** button opens the primary chapter as a
-distraction-free reader (`Reader.js`). It sets `?read=1` (`useReaderMode.js`).
-Opening **pushes** a history entry, so Back leaves the reader; moving between
-chapters inside it **replaces** the entry. **Exit** drops `?read` and lands on
-the same chapter in the normal page.
+On a phone the **window** scrolls, not a box inside each panel. The title strip
+(`PhoneTitleStrip.js`, naming the passage showing), the selection tray and the
+switcher are **fixed** over that page, and padding on the page reserves their
+room, safe-area insets included, so nothing ends up under the notch or home bar.
 
-Gestures are judged by `readerGestures.js`. Vertical scrolling is native
-(`touch-action: pan-y`); nothing tracks a touch in progress except the
-long-press cancel. A finished touch is a tap (within `TAP_SLOP_PX` and
-`TAP_MAX_MS`), a horizontal swipe (previous/next chapter), or nothing. A tap in
-the outer 20% of the width steps a chapter (`tapZone`); a tap in the middle
-does not. Holding past `LONG_PRESS_MS` starts a selection. Rows carry
-`data-verse-index`.
+Each panel keeps its own place: `usePageScroll` records the window's scroll per
+panel and chapter while that panel shows, and restores it when the panel
+returns. `pageScroll.js` holds the positions in memory for the session only.
 
-Text size is kept in `localStorage` (`readerTextSize.js`, `useReaderTextSize.js`).
-Scroll position is remembered per chapter for the session only
-(`useChapterScroll.js`). `useWakeLock.js` keeps the screen on while reading and
-does nothing where the Wake Lock API is unsupported.
-
-A selection starts with a long-press on a verse or a tap on its verse number;
-further taps extend the range. The selection opens `ReaderSheet.js` with four
-actions: **Highlight**, **Remove highlight**, **Add note** and **Copy verse**.
-
-**A highlight is an untitled, empty note's anchor.** There is no highlights
-table; the existing `note_references` highlight rendering draws it. **Remove
-highlight** deletes only the anchors of blank notes (and a blank note left
-anchorless). It never touches a written note; the sheet offers to open such a
-note in Analyze instead. Writes go through `useNotes`, whose revision bump
-refetches the chapter via `useChapter`.
+A highlight made by the old full-screen reader was an untitled, empty note's
+anchor, and those remain: they are ordinary blank notes, drawn by the same
+`note_references` highlight rendering as any other.
 
 ### Endpoints
 
