@@ -8,6 +8,7 @@ import ScrollsPanel from './ScrollsPanel';
 import LeftPanelSwitch from './LeftPanelSwitch';
 import useLeftPanel from './useLeftPanel';
 import PanelSwitcher from './PanelSwitcher';
+import PhoneTitleStrip from './PhoneTitleStrip';
 import usePhoneLayout from './usePhoneLayout';
 import usePageScroll from './usePageScroll';
 import usePhonePanel from './usePhonePanel';
@@ -22,6 +23,7 @@ import useIdeas from './useIdeas';
 import useChapterIdeas from './useChapterIdeas';
 import { collectChapterIdeas } from './chapterIdeas';
 import { describePosition } from './navigation';
+import { phoneStripTitle } from './phonePanel';
 import { NOTE_PARAM } from './panelParams';
 import '../Styling/Analyze.css';
 import '../Styling/Scrolls.css';
@@ -321,8 +323,18 @@ const Analyze = () => {
     usePageScroll(`Notes:${chapterKey}`, isPhone && phonePanel === 'notes');
     usePageScroll(`Scrolls:${chapterKey}`, isPhone && isScrollsSide && phonePanel === 'compare');
 
+    const isTrayShowing = selectedPlaces.length > 0 || addTarget !== null;
+    const pageClassName = [
+        'analyze-page',
+        isPhone && 'analyze-page--phone',
+        isPhone && isTrayShowing && 'analyze-page--selecting',
+    ].filter(Boolean).join(' ');
+
     return (
-        <div className={isPhone ? 'analyze-page analyze-page--phone' : 'analyze-page'}>
+        <div className={pageClassName}>
+            {isPhone && (
+                <PhoneTitleStrip title={phoneStripTitle(books, phonePanel, side, primary, compare)} />
+            )}
             <Navbar />
 
             {error && (

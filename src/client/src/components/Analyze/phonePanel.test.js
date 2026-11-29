@@ -1,4 +1,4 @@
-import { PHONE_PANELS, DEFAULT_PHONE_PANEL, nextPhonePanel, parsePhonePanel } from './phonePanel';
+import { PHONE_PANELS, DEFAULT_PHONE_PANEL, nextPhonePanel, parsePhonePanel, phoneStripTitle } from './phonePanel';
 
 describe('phonePanel', () => {
     it('lists panels in desktop left-to-right order', () => {
@@ -26,5 +26,24 @@ describe('phonePanel', () => {
         [null, 'primary'],
     ])('parses %s as %s', (value, expected) => {
         expect(parsePhonePanel(value)).toBe(expected);
+    });
+
+    describe('phoneStripTitle', () => {
+        const books = [
+            { id: 1, name: 'Genesis' },
+            { id: 40, name: 'Matthew' },
+        ];
+        const primary = { bookId: 1, chapter: 3 };
+        const compare = { bookId: 40, chapter: 5 };
+
+        it.each([
+            ['compare', 'compare', 'Matthew 5'],
+            ['compare', 'scrolls', 'Genesis 3'],
+            ['primary', 'compare', 'Genesis 3'],
+            ['notes', 'compare', 'Genesis 3'],
+            ['notes', 'scrolls', 'Genesis 3'],
+        ])('on %s with side %s reads %s', (panel, side, expected) => {
+            expect(phoneStripTitle(books, panel, side, primary, compare)).toBe(expected);
+        });
     });
 });

@@ -1,3 +1,5 @@
+import { describePosition } from './navigation';
+
 // Desktop left-to-right order.
 export const PHONE_PANELS = ['compare', 'primary', 'notes'];
 export const DEFAULT_PHONE_PANEL = 'primary';
@@ -15,4 +17,9 @@ export function nextPhonePanel(current, event) {
 
 export const parsePhonePanel = value => (
     PHONE_PANELS.includes(value) ? value : DEFAULT_PHONE_PANEL
+);
+
+// Scrolls shows in the Compare slot but follows the primary chapter.
+export const phoneStripTitle = (books, panel, side, primary, compare) => (
+    describePosition(books, panel === 'compare' && side !== 'scrolls' ? compare : primary)
 );

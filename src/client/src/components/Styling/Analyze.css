@@ -1165,20 +1165,31 @@
 @media (max-width: 600px) {
   .analyze-page {
     --analyze-touch-target: 44px;
-    /* Room under the icon for the full-width selection tray. */
-    --analyze-phone-clearance: 104px;
   }
 
   .analyze-page--phone {
-    --analyze-navbar-clearance: calc(
-      var(--analyze-phone-clearance) + env(safe-area-inset-top)
+    --analyze-phone-strip-height: 44px;
+    --analyze-phone-avatar-size: 30px;
+    --analyze-phone-switcher-height: calc(
+      var(--analyze-touch-target) + var(--space-xs) * 2
+    );
+    --analyze-phone-tray-height: 52px;
+    --analyze-phone-top: calc(
+      var(--analyze-phone-strip-height) + env(safe-area-inset-top)
+    );
+    --analyze-phone-bottom: calc(
+      var(--analyze-phone-switcher-height) + env(safe-area-inset-bottom)
     );
 
-    height: 100vh;
-    height: 100dvh;
-    padding: var(--analyze-navbar-clearance) var(--space-sm)
-      calc(var(--analyze-touch-target) + env(safe-area-inset-bottom) + var(--space-md));
-    overflow-x: hidden;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: var(--analyze-phone-top) 0 var(--analyze-phone-bottom);
+    background-image: none;
+  }
+
+  .analyze-page--phone.analyze-page--selecting {
+    padding-bottom: calc(var(--analyze-phone-bottom) + var(--analyze-phone-tray-height));
   }
 
   .analyze-page--phone .analyze-panels {
@@ -1189,26 +1200,96 @@
     min-height: var(--analyze-touch-target);
   }
 
-  /* The 980px stack gives each panel 70vh; the one visible panel takes it all. */
-  .analyze-page--phone .analyze-panel {
+  /* The 980px stack gives each panel 70vh; the one visible panel is just its
+     content, and the window scrolls. Nothing is boxed. */
+  .analyze-page--phone .analyze-panel,
+  .analyze-page--phone .analyze-panel--primary {
     flex: 1 1 auto;
     height: auto;
     min-width: 0;
     width: 100%;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .analyze-page--phone .analyze-panel-body {
+    overflow: visible;
   }
 
   .analyze-page--phone .analyze-panel[hidden] {
     display: none;
   }
 
-  .analyze-page--phone .analyze-selection-tray {
+  .analyze-page--phone .analyze-note,
+  .analyze-page--phone [data-note-id] {
+    scroll-margin-top: var(--analyze-phone-top);
+  }
+
+  /* Slim and see-through, with room on the right for the avatar. */
+  .analyze-page--phone .analyze-phone-strip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 4;
+    box-sizing: border-box;
+    height: var(--analyze-phone-top);
+    padding: env(safe-area-inset-top)
+      calc(var(--analyze-phone-avatar-size) + var(--space-md) * 2) 0 var(--space-md);
+    display: flex;
+    align-items: center;
+    background-color: rgba(15, 19, 27, 0.6);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    color: var(--on-ground);
+    font-family: var(--font-scripture);
+    font-size: var(--font-base);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .analyze-page--phone .profile-icon {
+    position: fixed;
+    z-index: 5;
+    width: var(--analyze-phone-avatar-size);
+    height: var(--analyze-phone-avatar-size);
     top: calc(
-      env(safe-area-inset-top) + var(--analyze-avatar-top) +
-        var(--analyze-avatar-size) + var(--space-sm)
+      env(safe-area-inset-top) +
+        (var(--analyze-phone-strip-height) - var(--analyze-phone-avatar-size)) / 2
     );
-    left: var(--space-sm);
     right: var(--space-sm);
+  }
+
+  .analyze-page--phone .profile-background {
+    top: var(--analyze-phone-top);
+    right: var(--space-sm);
+    z-index: 5;
+  }
+
+  /* Floats just above the switcher in one row; the places scroll sideways. */
+  .analyze-page--phone .analyze-selection-tray {
+    position: fixed;
+    top: auto;
+    bottom: var(--analyze-phone-bottom);
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    height: var(--analyze-phone-tray-height);
     transform: none;
+    border-radius: 0;
+    z-index: 3;
+    animation: analyze-tray-rise 0.2s ease-out;
+  }
+
+  @keyframes analyze-tray-rise {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+
+  .analyze-page--phone .analyze-selection-places {
+    overflow-x: auto;
   }
 
   .analyze-page--phone .analyze-footer-button {
@@ -1280,5 +1361,11 @@
 @media (max-width: 600px) {
   .analyze-left-switch button {
     min-height: 40px;
+  }
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  .analyze-page--phone .analyze-selection-tray {
+    animation: none;
   }
 }
