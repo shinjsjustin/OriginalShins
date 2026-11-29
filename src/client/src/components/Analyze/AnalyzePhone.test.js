@@ -1,3 +1,4 @@
+import { resetPageScroll } from './pageScroll';
 import React from 'react';
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -136,6 +137,7 @@ const click = async element => {
 const visible = name => screen.queryByRole('region', { name });
 
 beforeEach(() => {
+    resetPageScroll();
     localStorage.setItem('token', 'test-token');
     notes = [];
     references = [];
@@ -211,5 +213,38 @@ describe('Analyze on a phone', () => {
 
         await waitFor(() => expect(notes[0].title).toBe('Phone note'));
         expect(visible('Notes')).toBeInTheDocument();
+    });
+
+    test('keeps the loaded verses on screen while the same chapter refetches', async () => {
+        await renderPhone('/analyze?l=1.1&r=40.1');
+        const before = document.querySelectorAll('.analyze-panel--primary .analyze-verse').length;
+
+        // Every chapter request from here on never answers, as a slow refetch.
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url, options) => (
+            /\/chapter\//.test(url) ? new Promise(() => {}) : answer(url, options)
+        ));
+
+        await click(document.querySelector('.analyze-panel--primary [data-verse-index="1010"]'));
+        await click(screen.getByRole('button', { name: 'Add note' }));
+        await screen.findByRole('region', { name: 'Notes' });
+
+        const primary = document.querySelector('.analyze-panel--primary');
+        expect(primary.querySelectorAll('.analyze-verse')).toHaveLength(before);
+        expect(primary).not.toHaveTextContent('Loading');
+    });
+
+    test('returns to the scroll position a panel was left at', async () => {
+        window.scrollTo = jest.fn();
+        await renderPhone('/analyze?l=1.1&r=40.1');
+        const switcher = screen.getByRole('navigation', { name: 'Panels' });
+
+        window.scrollY = 420;
+        fireEvent.scroll(window);
+        await click(within(switcher).getByRole('button', { name: 'Notes' }));
+        expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+        await click(within(switcher).getByRole('button', { name: 'Passage' }));
+        expect(window.scrollTo).toHaveBeenLastCalledWith(0, 420);
     });
 });

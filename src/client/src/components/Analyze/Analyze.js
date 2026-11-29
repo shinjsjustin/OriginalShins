@@ -9,6 +9,7 @@ import LeftPanelSwitch from './LeftPanelSwitch';
 import useLeftPanel from './useLeftPanel';
 import PanelSwitcher from './PanelSwitcher';
 import usePhoneLayout from './usePhoneLayout';
+import usePageScroll from './usePageScroll';
 import { DEFAULT_PHONE_PANEL, nextPhonePanel } from './phonePanel';
 import PendingSelectionTray from './PendingSelectionTray';
 import useBooks from './useBooks';
@@ -310,6 +311,12 @@ const Analyze = () => {
     const compareLabel = isScrollsSide ? 'Scrolls' : 'Compare';
     const primaryLabel = 'Passage';
 
+    // The scripture panels keep their own place; these two have no panel hook
+    // of their own, so the page does it for them.
+    const chapterKey = `${primary.bookId}.${primary.chapter}`;
+    usePageScroll(`Notes:${chapterKey}`, isPhone && phonePanel === 'notes');
+    usePageScroll(`Scrolls:${chapterKey}`, isPhone && isScrollsSide && phonePanel === 'compare');
+
     return (
         <div className={isPhone ? 'analyze-page analyze-page--phone' : 'analyze-page'}>
             <Navbar />
@@ -375,6 +382,7 @@ const Analyze = () => {
                             onOpenNote={handleOpenNote}
                             selectedVerseIndexes={selectedVersesIn(compare)}
                             onToggleVerse={toggleCompareVerse}
+                            pageScroll={isPhone}
                         />
                     )}
 
@@ -394,6 +402,7 @@ const Analyze = () => {
                         onOpenNote={handleOpenNote}
                         selectedVerseIndexes={selectedVersesIn(primary)}
                         onToggleVerse={togglePrimaryVerse}
+                        pageScroll={isPhone}
                     />
 
                     {collapsed.notes && !isPhone ? (

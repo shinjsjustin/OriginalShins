@@ -6,6 +6,7 @@ import useChapter from './useChapter';
 import { buildHighlightIndex } from './highlights';
 import { isVerseSelected } from './selectionRuns';
 import { describePosition } from './navigation';
+import usePageScroll from './usePageScroll';
 
 // One scripture panel: a chapter of text, its marks, and the footer that moves
 // it.
@@ -37,6 +38,7 @@ const ScripturePanel = ({
     selectedVerseIndexes,
     onToggleVerse,
     headerAction = null,
+    pageScroll = false,
 }) => {
     const bodyRef = useRef(null);
 
@@ -48,10 +50,19 @@ const ScripturePanel = ({
     // scrolled to. Guarded on the position rather than on chapterData so a
     // refetch of the marks does not throw the reader back to the top.
     useEffect(() => {
-        if (bodyRef.current) {
+        if (!pageScroll && bodyRef.current) {
             bodyRef.current.scrollTop = 0;
         }
-    }, [bookId, chapter]);
+    }, [bookId, chapter, pageScroll]);
+
+    // On a phone the window scrolls, so the panel keeps its place in it and
+    // keeps its verses on screen while the same chapter refetches: showing
+    // Loading would shrink the page and lose the place.
+    const isChapterLoaded = Boolean(chapterData)
+        && chapterData.book.id === bookId
+        && chapterData.chapter.number === chapter;
+    usePageScroll(`${label}:${bookId}.${chapter}`, pageScroll && !isHidden && isChapterLoaded);
+    const isShowingLoading = isLoading && !(pageScroll && isChapterLoaded);
 
     // Expanding each reference across its verses once beats filtering the list
     // per verse, and it only has to be redone when the chapter payload changes.
@@ -80,11 +91,11 @@ const ScripturePanel = ({
                     </p>
                 )}
 
-                {!error && isLoading && (
+                {!error && isShowingLoading && (
                     <p className="analyze-message">Loading…</p>
                 )}
 
-                {!error && !isLoading && chapterData && (
+                {!error && !isShowingLoading && chapterData && (
                     <div className="analyze-verses">
                         {chapterData.verses.map(verse => (
                             <VerseRow
