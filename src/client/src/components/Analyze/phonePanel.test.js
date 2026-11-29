@@ -1,4 +1,4 @@
-import { PHONE_PANELS, DEFAULT_PHONE_PANEL, nextPhonePanel } from './phonePanel';
+import { PHONE_PANELS, DEFAULT_PHONE_PANEL, nextPhonePanel, parsePhonePanel } from './phonePanel';
 
 describe('phonePanel', () => {
     it('lists panels in desktop left-to-right order', () => {
@@ -15,5 +15,16 @@ describe('phonePanel', () => {
         ['notes', undefined, 'notes'],
     ])('from %s on %s goes to %s', (current, event, expected) => {
         expect(nextPhonePanel(current, event)).toBe(expected);
+    });
+
+    it.each([
+        ['compare', 'compare'],
+        ['notes', 'notes'],
+        ['primary', 'primary'],
+        ['bogus', 'primary'],
+        ['', 'primary'],
+        [null, 'primary'],
+    ])('parses %s as %s', (value, expected) => {
+        expect(parsePhonePanel(value)).toBe(expected);
     });
 });

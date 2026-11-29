@@ -19,3 +19,7 @@ export const NOTE_PARAM = 'note';
 // Which panel fills the left slot. Absent means Compare, 'scrolls' means the
 // Scrolls panel.
 export const SIDE_PARAM = 'side';
+
+// Which panel a phone shows (compare, primary or notes). Absent means the
+// default; it is in the URL so Back from Notes returns to the passage.
+export const PANEL_PARAM = 'panel';

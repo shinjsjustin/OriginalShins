@@ -12,3 +12,7 @@ const PANEL_FOR_EVENT = {
 export function nextPhonePanel(current, event) {
     return PANEL_FOR_EVENT[event] ?? current;
 }
+
+export const parsePhonePanel = value => (
+    PHONE_PANELS.includes(value) ? value : DEFAULT_PHONE_PANEL
+);

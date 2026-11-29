@@ -10,7 +10,7 @@ import useLeftPanel from './useLeftPanel';
 import PanelSwitcher from './PanelSwitcher';
 import usePhoneLayout from './usePhoneLayout';
 import usePageScroll from './usePageScroll';
-import { DEFAULT_PHONE_PANEL, nextPhonePanel } from './phonePanel';
+import usePhonePanel from './usePhonePanel';
 import PendingSelectionTray from './PendingSelectionTray';
 import useBooks from './useBooks';
 import usePanelPositions from './usePanelPositions';
@@ -97,11 +97,15 @@ const Analyze = () => {
     // On a phone one panel shows at a time; the others stay mounted (hidden) so
     // an unsaved note draft survives a switch.
     const isPhone = usePhoneLayout();
-    const [phonePanel, setPhonePanel] = useState(DEFAULT_PHONE_PANEL);
-    const goToPhonePanel = useCallback(
-        event => setPhonePanel(current => nextPhonePanel(current, event)),
-        []
-    );
+    const { panel: phonePanel, selectPanel: setPhonePanel, jumpPanel: goToPhonePanel } = usePhonePanel(isPhone);
+
+    // The browser would restore scroll on Back and fight usePageScroll.
+    useEffect(() => {
+        if (!isPhone) return undefined;
+        const previous = window.history.scrollRestoration;
+        window.history.scrollRestoration = 'manual';
+        return () => { window.history.scrollRestoration = previous; };
+    }, [isPhone]);
 
     const toggleCollapsed = useCallback((panel) => {
         setCollapsed(previous => ({ ...previous, [panel]: !previous[panel] }));
@@ -122,7 +126,7 @@ const Analyze = () => {
         const noteId = Number(requestedNoteId);
         if (Number.isInteger(noteId) && noteId > 0) {
             setActiveNoteId(noteId);
-            goToPhonePanel('openNote');
+            goToPhonePanel('openNote', { replace: true });
         }
     }, [requestedNoteId, goToPhonePanel]);
 

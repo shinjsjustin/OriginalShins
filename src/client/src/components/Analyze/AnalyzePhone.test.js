@@ -1,7 +1,7 @@
 import { resetPageScroll } from './pageScroll';
 import React from 'react';
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import Analyze from './Analyze';
 
 const books = [
@@ -115,11 +115,17 @@ const mockPhone = () => {
     }));
 };
 
+const BackButton = () => {
+    const navigate = useNavigate();
+    return <button onClick={() => navigate(-1)}>History back</button>;
+};
+
 const renderPhone = async (entry = '/analyze') => {
     await act(async () => {
         render(
             <MemoryRouter initialEntries={[entry]}>
                 <Analyze />
+                <BackButton />
             </MemoryRouter>
         );
     });
@@ -213,6 +219,41 @@ describe('Analyze on a phone', () => {
 
         await waitFor(() => expect(notes[0].title).toBe('Phone note'));
         expect(visible('Notes')).toBeInTheDocument();
+    });
+
+    test('Back after creating a note from tapped verses shows Passage again', async () => {
+        await renderPhone('/analyze?l=1.1&r=40.1');
+
+        await click(document.querySelector('.analyze-panel--primary [data-verse-index="1010"]'));
+        await click(screen.getByRole('button', { name: 'Add note' }));
+        await screen.findByRole('region', { name: 'Notes' });
+
+        await click(screen.getByRole('button', { name: 'History back' }));
+
+        expect(await screen.findByRole('region', { name: 'Passage' })).toBeInTheDocument();
+        expect(visible('Notes')).toBeNull();
+    });
+
+    test('arriving with ?note= opens Notes without adding a history entry', async () => {
+        addNote('Light and dark', { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 });
+        await renderPhone('/analyze?l=1.1&note=1');
+        await screen.findByRole('region', { name: 'Notes' });
+
+        await click(screen.getByRole('button', { name: 'History back' }));
+
+        expect(visible('Notes')).toBeInTheDocument();
+    });
+
+    test('a ?note= still in the URL does not pull the reader back to Notes', async () => {
+        addNote('Light and dark', { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 });
+        await renderPhone('/analyze?l=1.1&note=1');
+        await screen.findByRole('region', { name: 'Notes' });
+        const switcher = screen.getByRole('navigation', { name: 'Panels' });
+
+        await click(within(switcher).getByRole('button', { name: 'Passage' }));
+
+        expect(visible('Passage')).toBeInTheDocument();
+        expect(visible('Notes')).toBeNull();
     });
 
     test('keeps the loaded verses on screen while the same chapter refetches', async () => {
