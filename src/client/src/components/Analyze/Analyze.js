@@ -20,9 +20,7 @@ import { useRestoreLocation, useRecordLocation } from './useSavedLocation';
 import useIdeas from './useIdeas';
 import useChapterIdeas from './useChapterIdeas';
 import { collectChapterIdeas } from './chapterIdeas';
-import Reader from './Reader';
-import useReaderMode from './useReaderMode';
-import { describePosition, stepChapter } from './navigation';
+import { describePosition } from './navigation';
 import { NOTE_PARAM } from './panelParams';
 import '../Styling/Analyze.css';
 import '../Styling/Scrolls.css';
@@ -60,11 +58,6 @@ const Analyze = () => {
     const { books, isLoading, error } = useBooks();
     const { primary, compare, setPrimary, setCompare } = usePanelPositions(books, isRestoring);
     const notes = useNotes(primary);
-    const { isReading, openReader, closeReader } = useReaderMode();
-    const handleStep = useCallback(
-        direction => setPrimary(stepChapter(books, primary, direction), { replace: true }),
-        [books, primary, setPrimary]
-    );
 
     // The whole corpus of ideas, unscoped, and the composer that adds one.
     // Its one reader is the chapter shortlist below, which needs every book's
@@ -178,42 +171,6 @@ const Analyze = () => {
     }, [goToPhonePanel]);
 
     const handleCloseNote = useCallback(() => setActiveNoteId(null), []);
-
-    // The reader's writes go through the page's useNotes, so each one bumps the
-    // revision that refetches the reader's chapter and the hidden panels'
-    // alike. The reader keeps its own selection; the page-wide basket is not
-    // involved.
-    const handleReaderHighlight = useCallback(
-        async reference => Boolean(await notes.createNote({ reference })),
-        [notes]
-    );
-
-    // Sequential, and stopping at the first failure so a half-removed plan is
-    // reported as not landed.
-    const handleReaderRemove = useCallback(async (plan) => {
-        for (const referenceId of plan.referenceIds) {
-            if (!await notes.removeReference(referenceId)) return false;
-        }
-        for (const noteId of plan.noteIds) {
-            if (!await notes.removeNote(noteId)) return false;
-        }
-        return true;
-    }, [notes]);
-
-    const handleReaderAddNote = useCallback(async (reference) => {
-        const created = await notes.createNote({ reference });
-        if (!created) return false;
-        retain(created);
-        setActiveNoteId(created.id);
-        goToPhonePanel('noteCreated');
-        closeReader();
-        return true;
-    }, [notes, retain, goToPhonePanel, closeReader]);
-
-    const handleReaderOpenNote = useCallback((noteId) => {
-        closeReader();
-        handleOpenNote(noteId);
-    }, [closeReader, handleOpenNote]);
 
     // Anchors are added one at a time: POST /notes takes a single reference,
     // and a selection with a gap in it is genuinely several anchors on one note.
@@ -355,7 +312,7 @@ const Analyze = () => {
 
     return (
         <div className={isPhone ? 'analyze-page analyze-page--phone' : 'analyze-page'}>
-            {!isReading && <Navbar />}
+            <Navbar />
 
             {error && (
                 <p className="analyze-message analyze-message--error" role="alert">
@@ -375,23 +332,7 @@ const Analyze = () => {
                         widget was pinned for. It hangs out of the flow in the
                         navbar clearance (see Analyze.css), so appearing does
                         not push the panels down. */}
-                    {isReading && (
-                        <Reader
-                            books={books}
-                            position={primary}
-                            notesRevision={notes.revision}
-                            onStep={handleStep}
-                            onExit={closeReader}
-                            notes={notes.notes}
-                            actionError={notes.actionError}
-                            onHighlight={handleReaderHighlight}
-                            onRemoveHighlight={handleReaderRemove}
-                            onAddNote={handleReaderAddNote}
-                            onOpenNote={handleReaderOpenNote}
-                        />
-                    )}
-
-                    {!isReading && <PendingSelectionTray
+                    <PendingSelectionTray
                         books={books}
                         places={selectedPlaces}
                         references={selectionReferences}
@@ -401,9 +342,9 @@ const Analyze = () => {
                         onCancelAdd={handleCancelAdd}
                         onClearPlace={clearPlace}
                         onClearAll={clearSelection}
-                    />}
+                    />
 
-                    <main className="analyze-panels" hidden={isReading}>
+                    <main className="analyze-panels">
                     {collapsed.compare && !isPhone ? (
                         <PanelSpine
                             side="left"
@@ -453,7 +394,6 @@ const Analyze = () => {
                         onOpenNote={handleOpenNote}
                         selectedVerseIndexes={selectedVersesIn(primary)}
                         onToggleVerse={togglePrimaryVerse}
-                        onOpenReader={isPhone ? openReader : null}
                     />
 
                     {collapsed.notes && !isPhone ? (
@@ -499,7 +439,7 @@ const Analyze = () => {
                     )}
                     </main>
 
-                    {isPhone && !isReading && (
+                    {isPhone && (
                         <PanelSwitcher current={phonePanel} onSelect={setPhonePanel} />
                     )}
                 </>

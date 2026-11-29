@@ -16,10 +16,6 @@ export const COMPARE_PARAM = 'r';
 // still in the URL.
 export const NOTE_PARAM = 'note';
 
-// Whether the full-screen reader is showing. Unlike ?note= this is state: the
-// reader is a place the reader is, so it is pushed on entry and Back leaves it.
-export const READER_PARAM = 'read';
-
 // Which panel fills the left slot. Absent means Compare, 'scrolls' means the
 // Scrolls panel.
 export const SIDE_PARAM = 'side';
