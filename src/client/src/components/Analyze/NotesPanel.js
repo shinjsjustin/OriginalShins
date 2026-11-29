@@ -59,6 +59,7 @@ const NotesPanel = ({
     onRemoveReference,
     onSaveIdeas,
     onSaveTopics,
+    showHeader = true,
 }) => {
     const heading = describePosition(books, position);
     const bodyRef = useRef(null);
@@ -110,7 +111,7 @@ const NotesPanel = ({
 
     return (
         <section className="analyze-panel analyze-panel--side analyze-panel--notes" aria-label="Notes" hidden={isHidden}>
-            <PanelHeader label="Notes & ideas" title={heading} collapse={collapse} />
+            {showHeader && <PanelHeader label="Notes & ideas" title={heading} collapse={collapse} />}
 
             <div className="analyze-panel-body" ref={bodyRef}>
                 {error && (

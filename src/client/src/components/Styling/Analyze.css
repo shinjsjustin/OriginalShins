@@ -1248,6 +1248,26 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    gap: var(--space-sm);
+  }
+
+  .analyze-page--phone .analyze-phone-strip-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .analyze-page--phone .analyze-phone-strip .analyze-left-switch {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .analyze-page--phone .analyze-phone-strip .analyze-left-switch button {
+    min-height: 0;
+    height: 28px;
+    padding: 0 var(--space-sm);
+    font-size: var(--font-sm);
   }
 
   .analyze-page--phone .profile-icon {

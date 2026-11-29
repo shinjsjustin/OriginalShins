@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import PanelHeader from './PanelHeader';
 import useCoveringScroll from './useCoveringScroll';
-import { scrollsPanelView } from './leftPanel';
+import { scrollsPanelView, scrollsStripTitle } from './leftPanel';
 import { describePosition } from './navigation';
 import ScrollView from '../Scrolls/ScrollView';
 import useScrolls from '../Scrolls/useScrolls';
@@ -12,7 +12,7 @@ const BROWSE = 'browse';
 // The left slot's other tenant: the scroll covering the centre chapter, or the
 // list of scrolls when none does. Mounted only while shown, so the Compare
 // panel never costs a /scrolls request.
-const ScrollsPanel = ({ position, books, collapse = null, isHidden = false, switcher = null }) => {
+const ScrollsPanel = ({ position, books, collapse = null, isHidden = false, switcher = null, showHeader = true, onTitleChange = null }) => {
     const { bookId, chapter } = position;
     const covering = useCoveringScroll(position, true);
     const { scrolls, isLoading, error, reload } = useScrolls();
@@ -23,6 +23,11 @@ const ScrollsPanel = ({ position, books, collapse = null, isHidden = false, swit
 
     const view = scrollsPanelView(pick, covering.scroll);
     const isWaiting = view.kind === 'browse' && (covering.isLoading || isLoading);
+
+    const stripTitle = scrollsStripTitle(view, covering.scroll, scrolls);
+    useEffect(() => {
+        if (onTitleChange) onTitleChange(stripTitle);
+    }, [onTitleChange, stripTitle]);
 
     const handleDeleted = () => {
         setPick(BROWSE);
@@ -35,12 +40,14 @@ const ScrollsPanel = ({ position, books, collapse = null, isHidden = false, swit
             aria-label="Scrolls"
             hidden={isHidden}
         >
-            <PanelHeader
-                label="Scrolls"
-                title={describePosition(books, position)}
-                collapse={collapse}
-                action={switcher}
-            />
+            {showHeader && (
+                <PanelHeader
+                    label="Scrolls"
+                    title={describePosition(books, position)}
+                    collapse={collapse}
+                    action={switcher}
+                />
+            )}
 
             <div className="analyze-panel-body">
                 {covering.error && (

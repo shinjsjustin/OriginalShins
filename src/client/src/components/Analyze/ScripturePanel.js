@@ -39,6 +39,7 @@ const ScripturePanel = ({
     onToggleVerse,
     headerAction = null,
     pageScroll = false,
+    showHeader = true,
 }) => {
     const bodyRef = useRef(null);
 
@@ -80,9 +81,11 @@ const ScripturePanel = ({
 
     return (
         <section className={panelClassName} aria-label={label} hidden={isHidden}>
-            <PanelHeader label={label} title={heading} collapse={collapse}
-                action={headerAction}
-            />
+            {showHeader && (
+                <PanelHeader label={label} title={heading} collapse={collapse}
+                    action={headerAction}
+                />
+            )}
 
             <div className="analyze-panel-body" ref={bodyRef}>
                 {error && (

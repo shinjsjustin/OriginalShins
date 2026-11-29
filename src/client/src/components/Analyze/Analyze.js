@@ -314,6 +314,8 @@ const Analyze = () => {
     const leftSwitch = (
         <LeftPanelSwitch side={side} onShowCompare={showCompare} onShowScrolls={showScrolls} />
     );
+    // Scrolls shows in the Compare slot, so the strip needs its title from there.
+    const [scrollsTitle, setScrollsTitle] = useState('Scrolls');
     const compareLabel = isScrollsSide ? 'Scrolls' : 'Compare';
     const primaryLabel = 'Passage';
 
@@ -333,7 +335,10 @@ const Analyze = () => {
     return (
         <div className={pageClassName}>
             {isPhone && (
-                <PhoneTitleStrip title={phoneStripTitle(books, phonePanel, side, primary, compare)} />
+                <PhoneTitleStrip
+                    title={phoneStripTitle(books, phonePanel, side, primary, compare, scrollsTitle)}
+                    action={phonePanel === 'compare' ? leftSwitch : null}
+                />
             )}
             <Navbar />
 
@@ -381,12 +386,15 @@ const Analyze = () => {
                             books={books}
                             collapse={isPhone ? null : { side: 'left', onCollapse: () => toggleCollapsed('compare') }}
                             isHidden={isPhone && phonePanel !== 'compare'}
-                            switcher={leftSwitch}
+                            switcher={isPhone ? null : leftSwitch}
+                            showHeader={!isPhone}
+                            onTitleChange={setScrollsTitle}
                         />
                     ) : (
                         <ScripturePanel
                             label={compareLabel}
-                            headerAction={leftSwitch}
+                            headerAction={isPhone ? null : leftSwitch}
+                            showHeader={!isPhone}
                             collapse={isPhone ? null : { side: 'left', onCollapse: () => toggleCollapsed('compare') }}
                             isHidden={isPhone && phonePanel !== 'compare'}
                             books={books}
@@ -419,6 +427,7 @@ const Analyze = () => {
                         selectedVerseIndexes={selectedVersesIn(primary)}
                         onToggleVerse={togglePrimaryVerse}
                         pageScroll={isPhone}
+                        showHeader={!isPhone}
                     />
 
                     {collapsed.notes && !isPhone ? (
@@ -460,6 +469,7 @@ const Analyze = () => {
                             onRemoveReference={notes.removeReference}
                             onSaveIdeas={handleSaveIdeas}
                             onSaveTopics={handleSaveTopics}
+                            showHeader={!isPhone}
                         />
                     )}
                     </main>

@@ -1,7 +1,7 @@
 import { resetPageScroll } from './pageScroll';
 import React from 'react';
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
 import Analyze from './Analyze';
 
 const books = [
@@ -100,6 +100,9 @@ const handleRequest = (url, options = {}) => {
         return respond({ note: hydrate(notes.find(n => n.id === id)) });
     }
 
+    if (/\/scrolls\/covering\?/.test(url)) return respond({ scroll: null });
+    if (url.endsWith('/scrolls')) return respond({ scrolls: [] });
+
     if (/\/ideas(\?book=\d+)?$/.test(url)) return respond({ ideas: [] });
     if (/\/chapter-ideas\?/.test(url)) return respond({ ideas: [] });
 
@@ -120,12 +123,15 @@ const BackButton = () => {
     return <button onClick={() => navigate(-1)}>History back</button>;
 };
 
+const LocationProbe = () => <output data-testid="search">{useLocation().search}</output>;
+
 const renderPhone = async (entry = '/analyze') => {
     await act(async () => {
         render(
             <MemoryRouter initialEntries={[entry]}>
                 <Analyze />
                 <BackButton />
+                <LocationProbe />
             </MemoryRouter>
         );
     });
@@ -287,5 +293,35 @@ describe('Analyze on a phone', () => {
 
         await click(within(switcher).getByRole('button', { name: 'Passage' }));
         expect(window.scrollTo).toHaveBeenLastCalledWith(0, 420);
+    });
+
+    test('the Scrolls toggle shows the Scrolls region and writes side=scrolls', async () => {
+        await renderPhone('/analyze?l=1.1&r=40.1');
+        const switcher = screen.getByRole('navigation', { name: 'Panels' });
+        await click(within(switcher).getByRole('button', { name: 'Compare' }));
+
+        await click(screen.getByRole('button', { name: 'Scrolls' }));
+
+        expect(await screen.findByRole('region', { name: 'Scrolls' })).toBeInTheDocument();
+        expect(visible('Compare')).toBeNull();
+        expect(screen.getByTestId('search')).toHaveTextContent('side=scrolls');
+    });
+
+    test('Compare after Scrolls returns the Compare region and the switcher still works', async () => {
+        await renderPhone('/analyze?l=1.1&r=40.1&side=scrolls');
+        const switcher = screen.getByRole('navigation', { name: 'Panels' });
+        await click(within(switcher).getByRole('button', { name: 'Compare' }));
+        await screen.findByRole('region', { name: 'Scrolls' });
+
+        const toggles = screen.getAllByRole('button', { name: 'Compare' });
+        await click(toggles.find(button => !switcher.contains(button)));
+
+        expect(await screen.findByRole('region', { name: 'Compare' })).toBeInTheDocument();
+        expect(visible('Scrolls')).toBeNull();
+        expect(screen.getByTestId('search')).not.toHaveTextContent('side=scrolls');
+
+        await click(within(switcher).getByRole('button', { name: 'Notes' }));
+        expect(visible('Notes')).toBeInTheDocument();
+        expect(visible('Compare')).toBeNull();
     });
 });
