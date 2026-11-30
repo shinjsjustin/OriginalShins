@@ -167,7 +167,9 @@ BibleApp/
                 │   ├── useSelectedVerses.js# The page's one verse selection
                 │   ├── useSavedLocation.js # Reads the saved location on arrival, writes it as the reader moves
                 │   ├── pageScroll.js       # Per-panel window scroll positions, kept in memory for the session
-                │   ├── usePageScroll.js    # Records and restores the window scroll for the visible phone panel
+                │   ├── usePageScroll.js    # Pixel fallback: records and restores the window scroll for the visible phone panel
+                │   ├── readingPlace.js     # Pure: the verse or note row a panel was reading, and the analyze.readingPlace.v1 store
+                │   ├── useReadingPlace.js  # Keeps and restores a panel's reading row, phone and desktop
                 │   ├── usePhonePanel.js    # Reads/writes ?panel= on a phone; inert on desktop
                 │   ├── PhoneTitleStrip.js  # Fixed strip naming the passage the phone is showing
                 │   └── useChapter.js       # Loads one chapter's payload; refetches when notes revision bumps
@@ -486,13 +488,31 @@ wording follows the panel showing (`phoneStripTitle`, `scrollsStripTitle`):
 Passage "John 13", Notes "John 13 notes", Compare "Matthew 1", and Scrolls the
 open scroll's title, or "Scrolls" while listing.
 
-Each panel keeps its own place: `usePageScroll` records the window's scroll per
-panel and chapter while that panel shows, and restores it when the panel
-returns. `pageScroll.js` holds the positions in memory for the session only.
+Each panel keeps its own place: `usePageScroll` is the pixel fallback. It
+records the window's scroll per panel and chapter while that panel shows, and
+restores it when no reading row is known (see [Each panel keeps its place](#each-panel-keeps-its-place)).
+`pageScroll.js` holds the positions in memory for the session only.
 
 A highlight made by the old full-screen reader was an untitled, empty note's
 anchor, and those remain: they are ordinary blank notes, drawn by the same
 `note_references` highlight rendering as any other.
+
+### Each panel keeps its place
+
+Each panel keeps the row it was reading: a verse by `data-verse-index`, a note
+by `data-note-id`. `useReadingPlace` holds it through note writes, re-renders
+and layout changes above the panel, on phone and desktop alike. Pixels
+(`usePageScroll` on a phone, the panel body's scroll on desktop) are only the
+fallback for when no row is known.
+
+Content stays on screen while the same chapter refetches; Loading shows only
+before a chapter's first load.
+
+Passage and Compare are remembered on this device in `localStorage` under
+`analyze.readingPlace.v1`: one entry per scripture panel, latest chapter only.
+A reload or relaunch reopens on that verse; a different chapter opens at the
+top. `?note=` skips the stored place, since the note it hands over is where the
+reader is going. Notes keeps its place for the session only.
 
 ### Endpoints
 
