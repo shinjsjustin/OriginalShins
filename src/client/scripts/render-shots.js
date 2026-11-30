@@ -32,6 +32,10 @@ const SECONDS_PER_DAY = 86400;
 // | { below: [sel, ref] } (fails unless sel's top is at or below ref's bottom)
 // | { noneVisible: sel } | { someVisible: sel } | { tapInView: sel } (taps the first
 // match that sits clear of the fixed chrome).
+// | { reload: true } (Page.reload, then waits for verses; localStorage is kept)
+// | { scrollToVerse: [panel, n] } (verse n's top meets the panel's top edge)
+// | { expectTopVerse: [panel, n] } (waits until the first verse crossing the top edge is n);
+// panel is 'passage' or 'compare'; the edge is the strip's bottom on a phone, the body's top on desktop.
 // phoneOnly steps are skipped on desktop; desktopOnly steps are skipped on a phone.
 // A state with viewportOnly: true is shot as the visible viewport at its scroll
 // position, so fixed chrome sits where the reader sees it; others are full page.
@@ -58,6 +62,24 @@ const TOGGLE_COMPARE = '.analyze-left-switch button:first-child';
 const TOGGLE_SCROLLS = '.analyze-left-switch button:last-child';
 const TITLE_READY = [{ waitText: [STRIP, 'John 13'], ...PHONE }, { wait: VERSE_NUMBER(1) }];
 const TITLE_AVATAR = { hit: '.profile-icon', ...PHONE };
+
+const PANEL_SELECTORS = { passage: PRIMARY, compare: '.analyze-panel--side' };
+const STICKY_URL = '/analyze?l=43.13&r=40.1';
+const STICKY_VERSE = 15;
+const STICKY_READY = [{ waitText: [STRIP, 'John 13'], ...PHONE }, { wait: VERSE_NUMBER(1) }];
+const SHOW_PASSAGE = { tap: SWITCHER_BUTTONS[1], ...PHONE };
+const SCROLL_PASSAGE = { scrollToVerse: ['passage', STICKY_VERSE] };
+const EXPECT_PASSAGE_VERSE = { expectTopVerse: ['passage', STICKY_VERSE] };
+const WRITE_NOTE = [
+    { tapInView: `${PRIMARY} .analyze-verse-number` },
+    { tap: '.analyze-selection-button--primary' },
+    { wait: '.analyze-panel--notes:not([hidden]) .analyze-editor' },
+    { tap: '.analyze-editor-toolbar .analyze-editor-button:nth-child(2)' },
+    { type: ['#note-title', 'The teacher washes feet'] },
+    { type: ['#note-body', 'Service is the shape of his love.'] },
+    { tap: '.analyze-editor-actions .analyze-editor-button--primary' },
+    { waitText: ['.analyze-editor-title', 'The teacher washes feet'] },
+];
 
 const PHASES = {
     p2: [
@@ -204,6 +226,36 @@ const PHASES = {
             { waitText: ['.analyze-editor-title', 'The teacher washes feet'], ...PHONE },
             { tap: SWITCHER_BUTTONS[1], ...PHONE },
             { expectScrollY: [880, 920], ...PHONE },
+        ] },
+    ].map((state) => ({ ...state, viewportOnly: true })),
+    'sticky-place': [
+        { name: 'note-write', url: STICKY_URL, steps: [
+            ...STICKY_READY, SCROLL_PASSAGE, EXPECT_PASSAGE_VERSE, ...WRITE_NOTE, SHOW_PASSAGE, EXPECT_PASSAGE_VERSE,
+        ] },
+        { name: 'tray', url: STICKY_URL, steps: [
+            ...STICKY_READY, SCROLL_PASSAGE, EXPECT_PASSAGE_VERSE,
+            { tapInView: `${PRIMARY} .analyze-verse-number` },
+            { wait: '.analyze-selection-tray' },
+            EXPECT_PASSAGE_VERSE,
+        ] },
+        { name: 'reload', url: STICKY_URL, steps: [
+            ...STICKY_READY, SCROLL_PASSAGE, EXPECT_PASSAGE_VERSE, { reload: true }, EXPECT_PASSAGE_VERSE,
+        ] },
+        { name: 'fresh-chapter', url: STICKY_URL, steps: [
+            ...STICKY_READY, SCROLL_PASSAGE, EXPECT_PASSAGE_VERSE,
+            { click: `${PRIMARY} .analyze-footer-button[aria-label="Next chapter"]` },
+            { waitText: [STRIP, 'John 14'], ...PHONE },
+            { expectTopVerse: ['passage', 1] },
+        ] },
+        { name: 'compare-kept', url: STICKY_URL, steps: [
+            ...STICKY_READY,
+            { tap: SWITCHER_BUTTONS[0], ...PHONE },
+            { scrollToVerse: ['compare', STICKY_VERSE] },
+            { expectTopVerse: ['compare', STICKY_VERSE] },
+            SHOW_PASSAGE,
+            ...WRITE_NOTE,
+            { tap: SWITCHER_BUTTONS[0], ...PHONE },
+            { expectTopVerse: ['compare', STICKY_VERSE] },
         ] },
     ].map((state) => ({ ...state, viewportOnly: true })),
     p3: [
@@ -414,7 +466,47 @@ const waitUntil = async (cdp, sessionId, expression, failure) => {
     throw new Error(failure);
 };
 
+// The edge verses scroll under: the strip's bottom on a phone, else the panel body's top.
+const edgeOf = (panel) => `(() => {
+    const strip = document.querySelector('.analyze-phone-strip');
+    if (strip) return strip.getBoundingClientRect().bottom;
+    return document.querySelector(${JSON.stringify(`${PANEL_SELECTORS[panel]} .analyze-panel-body`)}).getBoundingClientRect().top;
+})()`;
+const TOP_VERSE_TOLERANCE_PX = 2;
+const topVerseOf = (panel) => `(() => {
+    const edge = ${edgeOf(panel)};
+    const row = [...document.querySelectorAll(${JSON.stringify(`${PANEL_SELECTORS[panel]} .analyze-verse`)})]
+        .find((e) => e.getBoundingClientRect().bottom > edge + ${TOP_VERSE_TOLERANCE_PX});
+    const label = row && row.querySelector('.analyze-verse-number').getAttribute('aria-label');
+    return label ? Number(label.replace('Verse ', '')) : null;
+})()`;
+
+const scrollToVerse = async (cdp, sessionId, [panel, n]) => {
+    const selector = `${PANEL_SELECTORS[panel]} .analyze-verse-number[aria-label="Verse ${n}"]`;
+    await waitFor(cdp, sessionId, selector);
+    await evaluate(cdp, sessionId, `(() => {
+        const delta = document.querySelector(${JSON.stringify(selector)}).closest('.analyze-verse').getBoundingClientRect().top - ${edgeOf(panel)};
+        const body = document.querySelector(${JSON.stringify(`${PANEL_SELECTORS[panel]} .analyze-panel-body`)});
+        if (document.querySelector('.analyze-phone-strip')) window.scrollBy(0, delta);
+        else body.scrollTop += delta;
+    })()`);
+    return sleep(300);
+};
+
+const expectTopVerse = (cdp, sessionId, [panel, n]) => waitUntil(
+    cdp, sessionId, `${topVerseOf(panel)} === ${n}`, `the top verse of ${panel} is not ${n}`,
+);
+
+const reload = async (cdp, sessionId) => {
+    await cdp.send('Page.reload', {}, sessionId);
+    await sleep(300);
+    await waitFor(cdp, sessionId, VERSE_NUMBER(1));
+};
+
 const runStep = async (cdp, sessionId, step) => {
+    if (step.reload) return reload(cdp, sessionId);
+    if (step.scrollToVerse) return scrollToVerse(cdp, sessionId, step.scrollToVerse);
+    if (step.expectTopVerse) return expectTopVerse(cdp, sessionId, step.expectTopVerse);
     if (step.tap) return tap(cdp, sessionId, step.tap);
     if (step.hit) return hitTest(cdp, sessionId, step.hit);
     if (step.tapInView) return tapInView(cdp, sessionId, step.tapInView);
@@ -485,7 +577,9 @@ const shoot = async (cdp, origin, state, viewportName, outDir) => {
             width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile,
         }, sessionId);
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-            source: `localStorage.setItem('token', ${JSON.stringify(unsignedToken())});`,
+            // sessionStorage lives as long as this tab, so a reload keeps the rest of localStorage.
+            source: `if (!sessionStorage.getItem('shots-started')) { localStorage.clear(); sessionStorage.setItem('shots-started', '1'); }
+                localStorage.setItem('token', ${JSON.stringify(unsignedToken())});`,
         }, sessionId);
         await cdp.send('Page.navigate', { url: `${origin}${state.url}` }, sessionId);
         const applies = (s) => (!s.phoneOnly || viewportName === 'phone') && (!s.desktopOnly || viewportName === 'desktop');
