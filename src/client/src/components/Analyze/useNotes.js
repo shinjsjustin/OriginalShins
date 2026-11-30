@@ -12,16 +12,19 @@ import { fetchJson } from '../../config/api';
 const useNotes = (position) => {
     const [notes, setNotes] = useState([]);
     const [unreferenced, setUnreferenced] = useState([]);
-    const [isLoading, setIsLoading] = useState(true);
+    // The chapter whose answer is on screen; loading means it is not this one.
+    // A revision refetch of the same chapter leaves it set, so the lists stay.
+    const [answeredKey, setAnsweredKey] = useState(null);
     const [error, setError] = useState('');
     const [actionError, setActionError] = useState('');
     const [revision, setRevision] = useState(0);
 
     const { bookId, chapter } = position;
+    const key = `${bookId}.${chapter}`;
+    const isLoading = answeredKey !== key;
 
     useEffect(() => {
         const controller = new AbortController();
-        setIsLoading(true);
 
         fetchJson(`/notes?bookId=${bookId}&chapter=${chapter}`, { signal: controller.signal })
             .then(data => {
@@ -37,12 +40,12 @@ const useNotes = (position) => {
             })
             .finally(() => {
                 if (!controller.signal.aborted) {
-                    setIsLoading(false);
+                    setAnsweredKey(key);
                 }
             });
 
         return () => controller.abort();
-    }, [bookId, chapter, revision]);
+    }, [bookId, chapter, key, revision]);
 
     // Every mutation is the same shape: run it, surface any failure as a
     // message the panel can show, and on success bump the revision so both the

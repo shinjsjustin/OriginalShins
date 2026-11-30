@@ -1159,6 +1159,24 @@ describe('Adding a note from selected verses', () => {
         expect(versesSelected('Passage')).toBe(0);
     });
 
+    test('keeps the primary verses on screen while the chapters refetch after a write', async () => {
+        await renderAnalyze();
+        await waitForPanels();
+        const before = panel('Passage').querySelectorAll('.analyze-verse').length;
+        await selectVerses('Passage', 1010);
+
+        // Every chapter request from here on never answers, as a slow refetch.
+        const answer = global.fetch.getMockImplementation();
+        global.fetch = jest.fn((url, options) => (
+            /\/chapter\//.test(url) ? new Promise(() => {}) : answer(url, options)
+        ));
+        await clickAndSettle(addNoteButton());
+
+        await within(panel('Notes')).findByRole('button', { name: '← All notes' });
+        expect(panel('Passage').querySelectorAll('.analyze-verse')).toHaveLength(before);
+        expect(panel('Passage')).not.toHaveTextContent('Loading');
+    });
+
     test('deepens the tint where two notes cover the same verse', async () => {
         await renderAnalyze();
         await waitForPanels();

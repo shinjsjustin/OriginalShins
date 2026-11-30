@@ -56,14 +56,13 @@ const ScripturePanel = ({
         }
     }, [bookId, chapter, pageScroll]);
 
-    // On a phone the window scrolls, so the panel keeps its place in it and
-    // keeps its verses on screen while the same chapter refetches: showing
-    // Loading would shrink the page and lose the place.
+    // The panel keeps its verses on screen while the same chapter refetches:
+    // showing Loading would shrink the body and lose the reader's place.
     const isChapterLoaded = Boolean(chapterData)
         && chapterData.book.id === bookId
         && chapterData.chapter.number === chapter;
     usePageScroll(`${label}:${bookId}.${chapter}`, pageScroll && !isHidden && isChapterLoaded);
-    const isShowingLoading = isLoading && !(pageScroll && isChapterLoaded);
+    const isShowingLoading = isLoading && !isChapterLoaded;
 
     // Expanding each reference across its verses once beats filtering the list
     // per verse, and it only has to be redone when the chapter payload changes.
