@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import Analyze from './Analyze';
+import { resetPlaces } from './readingPlace';
 // The real wrapper production code sends every write through, so a test that
 // calls it hits the same request-building path a component would — no
 // hand-rolled fetch call to drift out of step with the real one.
@@ -419,6 +420,8 @@ const handleRequest = (url, options = {}) => {
 };
 
 beforeEach(() => {
+    resetPlaces();
+    localStorage.clear();
     localStorage.setItem('token', 'test-token');
     resetStore();
     requests = [];
@@ -2513,5 +2516,45 @@ describe('The import picker\'s own book scope', () => {
                 && r.url.endsWith(`/notes/${note.id}/topics`)
                 && r.body.topicIds.includes(mark.id))
         ).toBe(true));
+    });
+});
+
+describe('Reading place on desktop', () => {
+    const STORED_KEY = 'analyze.readingPlace.v1';
+    let scrollTops;
+
+    beforeEach(() => {
+        scrollTops = [];
+        Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+            configurable: true,
+            get() { return 0; },
+            set(y) { scrollTops.push({ className: this.className, y }); },
+        });
+        localStorage.setItem(STORED_KEY, JSON.stringify({
+            Passage: { chapterKey: '1.1', id: null, offset: 0, y: 300 },
+        }));
+    });
+
+    afterEach(() => {
+        delete HTMLElement.prototype.scrollTop;
+    });
+
+    const primaryBodyScrolls = () => scrollTops
+        .filter(entry => entry.className === 'analyze-panel-body')
+        .map(entry => entry.y);
+
+    test('a remount restores the stored Passage place for the shown chapter', async () => {
+        await renderAnalyze('/analyze?l=1.1&r=40.1');
+        await waitForPanels();
+
+        expect(primaryBodyScrolls()).toContain(300);
+    });
+
+    test('does not apply the stored place when the URL carries ?note=', async () => {
+        const note = addNote({ title: 'Opened from search', body: '' });
+        await renderAnalyze(`/analyze?l=1.1&r=40.1&note=${note.id}`);
+        await waitForPanels();
+
+        expect(primaryBodyScrolls()).not.toContain(300);
     });
 });

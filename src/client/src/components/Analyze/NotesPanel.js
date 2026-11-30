@@ -7,6 +7,7 @@ import NoteEditor from './NoteEditor';
 import PanelHeader from './PanelHeader';
 import ImportPicker from '../Bubbles/ImportPicker';
 import { describePosition } from './navigation';
+import useReadingPlace from './useReadingPlace';
 
 // The notes panel: what has been written around the passage in the centre.
 //
@@ -60,9 +61,20 @@ const NotesPanel = ({
     onSaveIdeas,
     onSaveTopics,
     showHeader = true,
+    pageScroll = false,
 }) => {
     const heading = describePosition(books, position);
     const bodyRef = useRef(null);
+
+    useReadingPlace({
+        panel: 'Notes',
+        chapterKey: `${position.bookId}.${position.chapter}`,
+        isActive: !isHidden && !isLoading,
+        scrollerRef: pageScroll ? null : bodyRef,
+        contentRef: bodyRef,
+        anchorAttr: 'data-note-id',
+        persist: false,
+    });
     const [isImporting, setIsImporting] = useState(false);
 
     // A gutter marker was clicked. scrollRequest carries a token as well as the

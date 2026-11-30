@@ -1,4 +1,5 @@
 import { resetPageScroll } from './pageScroll';
+import { resetPlaces } from './readingPlace';
 import React from 'react';
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
@@ -150,6 +151,8 @@ const visible = name => screen.queryByRole('region', { name });
 
 beforeEach(() => {
     resetPageScroll();
+    resetPlaces();
+    localStorage.clear();
     localStorage.setItem('token', 'test-token');
     notes = [];
     references = [];

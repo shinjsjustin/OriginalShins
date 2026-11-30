@@ -322,7 +322,6 @@ const Analyze = () => {
     // The scripture panels keep their own place; these two have no panel hook
     // of their own, so the page does it for them.
     const chapterKey = `${primary.bookId}.${primary.chapter}`;
-    usePageScroll(`Notes:${chapterKey}`, isPhone && phonePanel === 'notes');
     usePageScroll(`Scrolls:${chapterKey}`, isPhone && isScrollsSide && phonePanel === 'compare');
 
     const isTrayShowing = selectedPlaces.length > 0 || addTarget !== null;
@@ -407,6 +406,7 @@ const Analyze = () => {
                             selectedVerseIndexes={selectedVersesIn(compare)}
                             onToggleVerse={toggleCompareVerse}
                             pageScroll={isPhone}
+                            skipStored={Boolean(requestedNoteId)}
                         />
                     )}
 
@@ -427,6 +427,7 @@ const Analyze = () => {
                         selectedVerseIndexes={selectedVersesIn(primary)}
                         onToggleVerse={togglePrimaryVerse}
                         pageScroll={isPhone}
+                        skipStored={Boolean(requestedNoteId)}
                         showHeader={!isPhone}
                     />
 
@@ -470,6 +471,7 @@ const Analyze = () => {
                             onSaveIdeas={handleSaveIdeas}
                             onSaveTopics={handleSaveTopics}
                             showHeader={!isPhone}
+                            pageScroll={isPhone}
                         />
                     )}
                     </main>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import PanelFooter from './PanelFooter';
 import VerseRow from './VerseRow';
 import PanelHeader from './PanelHeader';
@@ -6,7 +6,7 @@ import useChapter from './useChapter';
 import { buildHighlightIndex } from './highlights';
 import { isVerseSelected } from './selectionRuns';
 import { describePosition } from './navigation';
-import usePageScroll from './usePageScroll';
+import useReadingPlace from './useReadingPlace';
 
 // One scripture panel: a chapter of text, its marks, and the footer that moves
 // it.
@@ -40,28 +40,32 @@ const ScripturePanel = ({
     headerAction = null,
     pageScroll = false,
     showHeader = true,
+    skipStored = false,
 }) => {
     const bodyRef = useRef(null);
+    const versesRef = useRef(null);
 
     const { bookId, chapter } = position;
 
     const { chapterData, isLoading, error } = useChapter(position, notesRevision);
-
-    // A new chapter starts at its first verse, not wherever the last one was
-    // scrolled to. Guarded on the position rather than on chapterData so a
-    // refetch of the marks does not throw the reader back to the top.
-    useEffect(() => {
-        if (!pageScroll && bodyRef.current) {
-            bodyRef.current.scrollTop = 0;
-        }
-    }, [bookId, chapter, pageScroll]);
 
     // The panel keeps its verses on screen while the same chapter refetches:
     // showing Loading would shrink the body and lose the reader's place.
     const isChapterLoaded = Boolean(chapterData)
         && chapterData.book.id === bookId
         && chapterData.chapter.number === chapter;
-    usePageScroll(`${label}:${bookId}.${chapter}`, pageScroll && !isHidden && isChapterLoaded);
+    // A new chapter starts at its first verse unless a place was kept for it;
+    // a refetch of the marks keeps the place because the chapter key is unchanged.
+    useReadingPlace({
+        panel: label,
+        chapterKey: `${bookId}.${chapter}`,
+        isActive: !isHidden && isChapterLoaded,
+        scrollerRef: pageScroll ? null : bodyRef,
+        contentRef: versesRef,
+        anchorAttr: 'data-verse-index',
+        persist: true,
+        skipStored,
+    });
     const isShowingLoading = isLoading && !isChapterLoaded;
 
     // Expanding each reference across its verses once beats filtering the list
@@ -98,7 +102,7 @@ const ScripturePanel = ({
                 )}
 
                 {!error && !isShowingLoading && chapterData && (
-                    <div className="analyze-verses">
+                    <div className="analyze-verses" ref={versesRef}>
                         {chapterData.verses.map(verse => (
                             <VerseRow
                                 key={verse.id}
