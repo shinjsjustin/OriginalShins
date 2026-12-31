@@ -13,7 +13,9 @@ const isAuth = (req, res, next) => {
     // TODO: JWT_SECRET must be set in .env
     jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
         if (err) {
-            return res.status(403).json({ message: 'Token is INVALID' });
+            // 401 means "log in again"; every other bad token stays 403.
+            const status = err.name === 'TokenExpiredError' ? 401 : 403;
+            return res.status(status).json({ message: 'Token is INVALID' });
         }
         req.user = user;
         next();

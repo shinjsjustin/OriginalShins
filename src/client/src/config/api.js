@@ -29,13 +29,23 @@ const NO_CONTENT = 204;
 const messageForStatus = (status) =>
     MESSAGE_BY_STATUS[status] || `Request failed (${status}).`;
 
+// Saving a note has its own wording for the two failures that leave the
+// reader holding unsaved text.
+const NOTE_SAVE_MESSAGE_BY_STATUS = {
+    401: 'Your login expired. Your text is kept in this tab. Log in again and open this note to get it back.',
+    409: 'This note changed on another device. Copy your text, reload the note, then add it back.',
+};
+
+export const saveNoteError = (err) => NOTE_SAVE_MESSAGE_BY_STATUS[err.status] || err.message;
+
 // Calls `path` (relative to REACT_APP_URL) and resolves its parsed JSON body,
 // or null for a 204. Defaults to GET; pass `method` and `body` to write.
 // `body` is a plain object and is serialized here, so no call site repeats the
 // Content-Type header or the stringify.
 //
-// Rejects with an Error whose `message` is displayable, or re-throws the
-// AbortError untouched so callers can distinguish a cancelled request.
+// Rejects with an Error whose `message` is displayable (and whose `status` is
+// the HTTP status, when the server answered), or re-throws the AbortError
+// untouched so callers can distinguish a cancelled request.
 export const fetchJson = async (path, { signal, method = 'GET', body } = {}) => {
     const token = localStorage.getItem('token');
     const hasBody = body !== undefined;
@@ -59,7 +69,9 @@ export const fetchJson = async (path, { signal, method = 'GET', body } = {}) => 
     }
 
     if (!response.ok) {
-        throw new Error(messageForStatus(response.status));
+        const error = new Error(messageForStatus(response.status));
+        error.status = response.status;
+        throw error;
     }
 
     if (response.status === NO_CONTENT) {
