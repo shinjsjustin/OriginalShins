@@ -140,8 +140,11 @@ const NotesPanel = ({
 
                 {!error && isLoading && <p className="analyze-message">Loading notes…</p>}
 
-                {!error && !isLoading && activeNote && (
+                {/* Kept mounted through loading and load errors: unmounting
+                    it would throw away a draft in progress. */}
+                {activeNote && (
                     <NoteEditor
+                        key={activeNote.id}
                         note={activeNote}
                         books={books}
                         bookId={position.bookId}

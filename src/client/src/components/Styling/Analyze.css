@@ -922,6 +922,40 @@
   border-color: var(--madder);
 }
 
+/* The delete confirm is Thoughts' ConfirmButton, styled there for the dark
+   ground. Here it sits on paper, sized like its toolbar neighbours. */
+.analyze-editor-toolbar .thoughts-panel-button {
+  padding: var(--space-xs) var(--space-sm);
+  background-color: var(--paper);
+  color: var(--ink);
+  border: var(--analyze-border-width) solid var(--border);
+  font-size: var(--font-base);
+  transition: background-color var(--analyze-transition),
+              color var(--analyze-transition),
+              border-color var(--analyze-transition);
+}
+
+.analyze-editor-toolbar .thoughts-panel-button:hover:not(:disabled) {
+  background-color: var(--paper-alt);
+  color: var(--ink);
+}
+
+.analyze-editor-toolbar .thoughts-panel-button--danger {
+  color: var(--madder);
+}
+
+.analyze-editor-toolbar .thoughts-panel-button--danger:hover:not(:disabled),
+.analyze-editor-toolbar .analyze-editor-button--danger:hover:not(:disabled) {
+  background-color: var(--madder);
+  color: var(--text-white);
+  border-color: var(--madder);
+}
+
+.analyze-editor-toolbar .thoughts-confirm-question {
+  font-size: var(--font-base);
+  color: var(--ink-soft);
+}
+
 .analyze-editor-form,
 .analyze-composer {
   display: flex;

@@ -1577,10 +1577,152 @@ describe('Note editor', () => {
         await openFirstNote();
 
         await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Delete note' }));
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Delete the note' }));
 
         await waitFor(() => expect(noteRows().length).toBe(0));
         expect(versesTinted('Passage')).toBe(0);
         expect(within(panel('Notes')).getByRole('button', { name: '+ New idea' })).toBeInTheDocument();
+    });
+
+    const deletes = () => requestsMatching(r => r.method === 'DELETE');
+
+    test('sends no DELETE until confirmed, and keeping the note leaves it open', async () => {
+        addNote({ title: 'Light and dark',
+                  reference: { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 } });
+
+        await renderAnalyze();
+        await waitForPanels();
+        await openFirstNote();
+
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Delete note' }));
+
+        expect(panel('Notes')).toHaveTextContent('Delete this note?');
+        expect(deletes()).toHaveLength(0);
+
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Keep' }));
+
+        expect(deletes()).toHaveLength(0);
+        expect(within(panel('Notes')).getByRole('heading', { level: 3 }))
+            .toHaveTextContent('Light and dark');
+    });
+
+    const startTyping = async () => {
+        addNote({ title: 'Light and dark', body: 'Original.',
+                  reference: { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 } });
+
+        await renderAnalyze();
+        await waitForPanels();
+        await openFirstNote();
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Edit' }));
+        fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Typed title' } });
+        fireEvent.change(screen.getByLabelText('Body (markdown)'), { target: { value: 'Typed body.' } });
+    };
+
+    const nextChapter = async () => {
+        await clickAndSettle(within(panel('Passage')).getByRole('button', { name: 'Next chapter' }));
+        await waitFor(() => expect(titleOf('Passage')).toBe('Genesis 2'));
+    };
+
+    const expectTypedDraft = () => {
+        expect(screen.getByLabelText('Title')).toHaveValue('Typed title');
+        expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Typed body.');
+    };
+
+    // Answers Genesis 2's notes request with whatever the test says.
+    const answerNextNotesWith = (response) => {
+        global.fetch.mockImplementation((url, options) => (
+            url.endsWith('/notes?bookId=1&chapter=2') ? response : handleRequest(url, options)
+        ));
+    };
+
+    test('keeps the typed draft while the next chapter loads and after it has', async () => {
+        await startTyping();
+        let answer;
+        answerNextNotesWith(new Promise(resolve => { answer = resolve; }));
+
+        await nextChapter();
+
+        expect(panel('Notes')).toHaveTextContent('Loading notes…');
+        expectTypedDraft();
+
+        await act(async () => {
+            answer(await jsonResponse(notesPayload(1, 2)));
+        });
+
+        expect(panel('Notes')).not.toHaveTextContent('Loading notes…');
+        expectTypedDraft();
+    });
+
+    test('keeps the typed draft when the next chapter\'s notes fail to load', async () => {
+        await startTyping();
+        answerNextNotesWith(Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+
+        await nextChapter();
+
+        expect(within(panel('Notes')).getByRole('alert')).toBeInTheDocument();
+        expectTypedDraft();
+    });
+
+    // A change made elsewhere, picked up by the refetch a reference removal causes.
+    const changeElsewhereAndRefetch = async () => {
+        store.notes = store.notes.map(note => ({
+            ...note, title: 'Server title', body: 'Server body.', updatedAt: '2026-08-19T09:00:00.000Z',
+        }));
+        await clickAndSettle(
+            within(panel('Notes')).getByRole('button', { name: 'Remove reference Genesis 1:1' })
+        );
+    };
+
+    test('a refetch of the open note neither ends editing nor replaces typed text', async () => {
+        await startTyping();
+
+        await changeElsewhereAndRefetch();
+
+        expectTypedDraft();
+
+        // Cancelling goes back to reading, which shows the latest note.
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Cancel' }));
+        expect(within(panel('Notes')).getByRole('heading', { level: 3 }))
+            .toHaveTextContent('Server title');
+    });
+
+    test('editing after a refetch in read mode starts from the latest note', async () => {
+        await startTyping();
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Cancel' }));
+
+        await changeElsewhereAndRefetch();
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Edit' }));
+
+        expect(screen.getByLabelText('Title')).toHaveValue('Server title');
+        expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Server body.');
+    });
+
+    test('editing again after saving away from the note\'s chapter keeps the saved text', async () => {
+        await startTyping();
+        await nextChapter();
+
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Save' }));
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Edit' }));
+
+        expectTypedDraft();
+    });
+
+    test('opening a different note while editing ends editing', async () => {
+        addNote({ title: 'First note',
+                  reference: { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 } });
+        addNote({ title: 'Second note',
+                  reference: { bookId: 1, chapter: 1, startVerse: 2, endVerse: 2 } });
+
+        await renderAnalyze();
+        await waitForPanels();
+        await openFirstNote();
+        await clickAndSettle(within(panel('Notes')).getByRole('button', { name: 'Edit' }));
+
+        await clickAndSettle(markersIn('Passage')[1]);
+
+        expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+        expect(within(panel('Notes')).getByRole('heading', { level: 3 }))
+            .toHaveTextContent('Second note');
     });
 });
 

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { describeReference } from './navigation';
 import { renderMarkdown } from './markdown';
 import NoteFiling from './NoteFiling';
+import ConfirmButton from '../Thoughts/ConfirmButton';
 
 // One note, opened from the notes panel.
 //
@@ -10,10 +11,11 @@ import NoteFiling from './NoteFiling';
 // is not the body — adding and removing references, deleting the note — works
 // in either mode, because those are single actions with nothing to commit.
 //
-// The draft is local state seeded from the note. It is re-seeded whenever a
-// different note is opened, and whenever this note comes back from the server
-// changed, so a save elsewhere is never silently overwritten by a stale
-// textarea.
+// The draft is local state seeded from the note. While reading it is re-seeded
+// whenever the note comes back from the server changed, so a save elsewhere is
+// never silently overwritten by a stale textarea; while editing it is left
+// alone. The panel keys this component by note id, so opening a different note
+// starts afresh.
 const NoteEditor = ({
     note,
     books,
@@ -29,10 +31,14 @@ const NoteEditor = ({
     const [isEditing, setIsEditing] = useState(false);
     const [draft, setDraft] = useState({ title: note.title, body: note.body });
 
-    useEffect(() => {
+    // Re-seeds on a change of the note, not on leaving edit mode: after a save
+    // made away from the note's chapter the prop is still the old copy, and
+    // the draft is the only one holding the saved text.
+    const [seededFrom, setSeededFrom] = useState(note);
+    if (!isEditing && (seededFrom.title !== note.title || seededFrom.body !== note.body)) {
+        setSeededFrom(note);
         setDraft({ title: note.title, body: note.body });
-        setIsEditing(false);
-    }, [note.id, note.updatedAt, note.title, note.body]);
+    }
 
     const handleSave = async (event) => {
         event.preventDefault();
@@ -68,13 +74,14 @@ const NoteEditor = ({
                         Edit
                     </button>
                 )}
-                <button
-                    type="button"
-                    className="analyze-editor-button analyze-editor-button--danger"
-                    onClick={() => onDelete(note.id)}
-                >
-                    Delete note
-                </button>
+                <ConfirmButton
+                    label="Delete note"
+                    question="Delete this note?"
+                    confirmLabel="Delete the note"
+                    cancelLabel="Keep"
+                    className="analyze-editor-button--danger"
+                    onConfirm={() => onDelete(note.id)}
+                />
             </div>
 
             {isEditing ? (
