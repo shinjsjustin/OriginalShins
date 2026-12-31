@@ -27,7 +27,11 @@ const parseTitle = (value, fallback) =>
     parseTextField('title', value, { fallback, maxLength: MAX_TITLE_LENGTH, trim: true });
 
 const parseBody = (value, fallback) =>
-    parseTextField('body', value, { fallback, maxLength: MAX_BODY_LENGTH });
+    parseTextField('body', value, {
+        fallback,
+        maxLength: MAX_BODY_LENGTH,
+        maxBytes: MAX_BODY_LENGTH,
+    });
 
 // Required, not defaulted. A default here would be a guess about which book
 // the reader meant, and the only caller that cannot say which book it is in is

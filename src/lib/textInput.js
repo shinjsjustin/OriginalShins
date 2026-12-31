@@ -16,7 +16,8 @@ const isPlainObject = (value) =>
 // One optional text field. Absent means "use the fallback"; present-but-empty
 // is kept, because clearing a title or a description is a legitimate edit and
 // not a request to restore a default.
-const parseTextField = (name, value, { fallback, maxLength, trim = false }) => {
+// `maxBytes` is for TEXT columns, which MySQL limits in bytes, not characters.
+const parseTextField = (name, value, { fallback, maxLength, maxBytes, trim = false }) => {
     if (value === undefined) {
         return ok(fallback);
     }
@@ -25,7 +26,8 @@ const parseTextField = (name, value, { fallback, maxLength, trim = false }) => {
     }
 
     const text = trim ? value.trim() : value;
-    if (text.length > maxLength) {
+    const isTooManyBytes = maxBytes !== undefined && Buffer.byteLength(text, 'utf8') > maxBytes;
+    if (text.length > maxLength || isTooManyBytes) {
         return fail(`${name} must be ${maxLength} characters or fewer`);
     }
 

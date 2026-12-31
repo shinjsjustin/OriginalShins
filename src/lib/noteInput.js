@@ -34,7 +34,11 @@ const parseTitle = (value, fallback) =>
     parseTextField('title', value, { fallback, maxLength: MAX_TITLE_LENGTH, trim: true });
 
 const parseBody = (value, fallback) =>
-    parseTextField('body', value, { fallback, maxLength: MAX_BODY_LENGTH });
+    parseTextField('body', value, {
+        fallback,
+        maxLength: MAX_BODY_LENGTH,
+        maxBytes: MAX_BODY_LENGTH,
+    });
 
 // A verse range as the client may state it. The integer index bounds are NOT
 // part of this shape — they are computed from the verses table (see
