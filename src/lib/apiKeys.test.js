@@ -73,8 +73,9 @@ test('findKeyOwner looks up the hash of the secret and returns { userId, keyId }
     assert.deepEqual(await findKeyOwner('scr_secret'), { userId: 3, keyId: 7 });
 
     const [sql, params] = exec.mock.calls[0].arguments;
-    assert.match(sql, /WHERE key_hash = \?/);
-    assert.deepEqual(params, [sha256('scr_secret')]);
+    assert.match(sql, /JOIN admin ON admin\.id = api_keys\.user_id/);
+    assert.match(sql, /WHERE api_keys\.key_hash = \? AND admin\.access_level >= \?/);
+    assert.deepEqual(params, [sha256('scr_secret'), 1]);
 });
 
 test('findKeyOwner returns null for an unknown secret', async (t) => {

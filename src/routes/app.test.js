@@ -20,7 +20,16 @@ const TOKEN = jwt.sign({ email: 'a@b.test', id: USER_ID, access: 1 }, process.en
 // The rows the routes read back after a write.
 const MAIN_ROW_SELECT = /^\s*SELECT (id, title, body|i\.id, i\.book_id|t\.id, t\.book_id)/;
 
-const fakeQuery = async (sql) => {
+// The one account's level and its one API key; the key join honors the level asked for.
+const SCROLL_KEY = 'scr_app_test';
+const LEVEL_SELECT = /^\s*SELECT access_level FROM admin/;
+let accessLevel = 1;
+
+const fakeQuery = async (sql, params) => {
+    if (LEVEL_SELECT.test(sql)) return [[{ access_level: accessLevel }]];
+    if (/FROM api_keys\s+JOIN admin/.test(sql)) {
+        return [accessLevel >= params[1] ? [{ id: 3, user_id: USER_ID }] : []];
+    }
     if (/COALESCE\(MAX/.test(sql)) return [[{ next_order: 0 }]];
     if (/^\s*INSERT/.test(sql)) return [{ insertId: 1 }];
     if (/^\s*UPDATE/.test(sql)) return [{ affectedRows: 1 }];
@@ -38,19 +47,23 @@ async function withApp(fn) {
         release: () => {},
     }));
     const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
-    const send = (method, path, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+    const send = (method, path, body, token = TOKEN) => fetch(`http://127.0.0.1:${server.address().port}${path}`, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(body),
     });
     try {
         return await fn(send, { execute, getConnection });
     } finally {
+        accessLevel = 1;
         await new Promise((resolve) => server.close(resolve));
         execute.mock.restore();
         getConnection.mock.restore();
     }
 }
+
+// Every query but the access check isAuth makes first.
+const routeQueries = (execute) => execute.mock.calls.filter((c) => !LEVEL_SELECT.test(c.arguments[0]));
 
 // The parameters of the one write whose SQL matches.
 const writtenTo = (execute, pattern) => {
@@ -102,7 +115,7 @@ for (const tier of TIERS) {
 
                 assert.strictEqual(res.status, 400);
                 assert.deepStrictEqual(await res.json(), { error });
-                assert.strictEqual(execute.mock.callCount(), 0);
+                assert.strictEqual(routeQueries(execute).length, 0);
                 assert.strictEqual(getConnection.mock.callCount(), 0);
             });
         });
@@ -113,7 +126,7 @@ for (const tier of TIERS) {
 
                 assert.strictEqual(res.status, 400);
                 assert.deepStrictEqual(await res.json(), { error });
-                assert.strictEqual(execute.mock.callCount(), 0);
+                assert.strictEqual(routeQueries(execute).length, 0);
             });
         });
     }
@@ -146,5 +159,38 @@ test('a topic name is still limited by characters, not bytes', async () => {
 
         assert.strictEqual(res.status, 200);
         assert.strictEqual(writtenTo(execute, /UPDATE topics/)[0], name);
+    });
+});
+
+const DENIED = { message: 'Access denied', code: 'access_denied' };
+
+test('a level 1 account reads and writes through the app', async () => {
+    await withApp(async (send, { execute }) => {
+        assert.strictEqual((await send('GET', '/api/notes/1')).status, 200);
+        assert.strictEqual((await send('POST', '/api/notes', { body: 'hi' })).status, 201);
+        assert.strictEqual(writtenTo(execute, /INSERT INTO notes/)[2], 'hi');
+    });
+});
+
+test('lowering an account to 0 refuses its next request, though the token claims level 1', async () => {
+    await withApp(async (send, { execute }) => {
+        assert.strictEqual((await send('GET', '/api/notes/1')).status, 200);
+        accessLevel = 0;
+        const reads = routeQueries(execute).length;
+
+        const res = await send('POST', '/api/notes', { body: 'hi' });
+
+        assert.strictEqual(res.status, 403);
+        assert.deepStrictEqual(await res.json(), DENIED);
+        assert.strictEqual(routeQueries(execute).length, reads);
+    });
+});
+
+test('a scr_ key works at level 1 and is refused at level 0', async () => {
+    await withApp(async (send) => {
+        const read = () => send('GET', '/api/agent/scrolls', undefined, SCROLL_KEY);
+        assert.strictEqual((await read()).status, 200);
+        accessLevel = 0;
+        assert.strictEqual((await read()).status, 403);
     });
 });

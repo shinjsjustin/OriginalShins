@@ -2,6 +2,7 @@
 // secret is shown once at creation and cannot be recovered. See 011_scrolls.sql.
 const crypto = require('crypto');
 const db = require('../db/db');
+const { MIN_ACCESS_LEVEL } = require('./access');
 
 const KEY_PREFIX = 'scr_';
 const SECRET_BYTES = 32;
@@ -43,8 +44,11 @@ const deleteKey = async (userId, keyId) => {
 
 const findKeyOwner = async (secret) => {
     const [rows] = await db.execute(
-        'SELECT id, user_id FROM api_keys WHERE key_hash = ?',
-        [hashKey(secret)]
+        `SELECT api_keys.id, api_keys.user_id
+         FROM api_keys
+         JOIN admin ON admin.id = api_keys.user_id
+         WHERE api_keys.key_hash = ? AND admin.access_level >= ?`,
+        [hashKey(secret), MIN_ACCESS_LEVEL]
     );
     return rows.length === 0 ? null : { userId: rows[0].user_id, keyId: rows[0].id };
 };
