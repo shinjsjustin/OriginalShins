@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fetchJson } from '../../config/api';
+import { readNoteDraft } from '../../config/noteDrafts';
+
+// ISO stamps sort as strings.
+const isNewerCopy = (copy, other) =>
+    copy !== null && copy.id === other.id && copy.updatedAt > other.updatedAt;
 
 // Resolves which note the editor is showing.
 //
@@ -8,10 +14,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 // workflow references exist for: open a note, move to the next chapter, and
 // anchor it there as well.
 //
-// So the last resolved copy is retained. The lists still win whenever they hold
-// the note, which keeps the editor showing the freshest data after a save; the
-// retained copy only stands in while the reader is looking at a chapter the
-// note does not touch yet.
+// So the last resolved copy is retained. The lists win whenever they hold the
+// note, unless the retained copy is newer: a save's response arrives before the
+// list refetch does. The retained copy also stands in while the reader is
+// looking at a chapter the note does not touch.
 const useActiveNote = (activeNoteId, notes, unreferenced) => {
     const [retained, setRetained] = useState(null);
 
@@ -24,7 +30,7 @@ const useActiveNote = (activeNoteId, notes, unreferenced) => {
 
     useEffect(() => {
         if (fromLists) {
-            setRetained(fromLists);
+            setRetained(previous => (isNewerCopy(previous, fromLists) ? previous : fromLists));
         }
     }, [fromLists]);
 
@@ -41,12 +47,29 @@ const useActiveNote = (activeNoteId, notes, unreferenced) => {
     // this the editor would blink shut and open again in between.
     const retain = useCallback(note => setRetained(note), []);
 
+    // A note with unsaved text must open even when the chapter's lists do not
+    // hold it, as when a new login restores it beside another chapter.
+    const isUnresolved = activeNoteId !== null && !fromLists
+        && (!retained || retained.id !== activeNoteId);
+
+    useEffect(() => {
+        if (!isUnresolved || !readNoteDraft(activeNoteId)) return undefined;
+
+        const controller = new AbortController();
+        fetchJson(`/notes/${activeNoteId}`, { signal: controller.signal })
+            .then(data => setRetained(data.note))
+            // The editor stays shut and the draft stays stored.
+            .catch(() => {});
+
+        return () => controller.abort();
+    }, [isUnresolved, activeNoteId]);
+
     const activeNote = useMemo(() => {
         if (activeNoteId === null) {
             return null;
         }
         if (fromLists) {
-            return fromLists;
+            return isNewerCopy(retained, fromLists) ? retained : fromLists;
         }
         return retained && retained.id === activeNoteId ? retained : null;
     }, [activeNoteId, fromLists, retained]);

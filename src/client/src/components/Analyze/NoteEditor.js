@@ -1,8 +1,13 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { describeReference } from './navigation';
 import { renderMarkdown } from './markdown';
 import NoteFiling from './NoteFiling';
 import ConfirmButton from '../Thoughts/ConfirmButton';
+import { readNoteDraft, writeNoteDraft, clearNoteDraft } from '../../config/noteDrafts';
+
+// What editing starts from. The stamp travels with the text so that a save is
+// judged against the version the reader actually edited.
+const draftOf = ({ title, body, updatedAt }) => ({ title, body, updatedAt });
 
 // One note, opened from the notes panel.
 //
@@ -11,11 +16,10 @@ import ConfirmButton from '../Thoughts/ConfirmButton';
 // is not the body — adding and removing references, deleting the note — works
 // in either mode, because those are single actions with nothing to commit.
 //
-// The draft is local state seeded from the note. While reading it is re-seeded
-// whenever the note comes back from the server changed, so a save elsewhere is
-// never silently overwritten by a stale textarea; while editing it is left
-// alone. The panel keys this component by note id, so opening a different note
-// starts afresh.
+// The draft is local state seeded from the note when Edit is pressed, and left
+// alone while editing. Each keystroke also stores it, so a note opened with a
+// stored draft starts in edit mode with that text. The panel keys this
+// component by note id, so opening a different note starts afresh.
 const NoteEditor = ({
     note,
     books,
@@ -27,29 +31,39 @@ const NoteEditor = ({
     onSaveIdeas,
     onSaveTopics,
     onClose,
+    onDismissError,
 }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const [draft, setDraft] = useState({ title: note.title, body: note.body });
+    const [storedDraft] = useState(() => readNoteDraft(note.id));
+    const [isEditing, setIsEditing] = useState(storedDraft !== null);
+    const [draft, setDraft] = useState(() => storedDraft || draftOf(note));
+    // A second submit would carry the stamp the first is about to replace.
+    const isSaving = useRef(false);
 
-    // Re-seeds on a change of the note, not on leaving edit mode: after a save
-    // made away from the note's chapter the prop is still the old copy, and
-    // the draft is the only one holding the saved text.
-    const [seededFrom, setSeededFrom] = useState(note);
-    if (!isEditing && (seededFrom.title !== note.title || seededFrom.body !== note.body)) {
-        setSeededFrom(note);
-        setDraft({ title: note.title, body: note.body });
-    }
+    const handleEdit = () => {
+        setDraft(draftOf(note));
+        setIsEditing(true);
+    };
+
+    const handleChange = (field, value) => {
+        const next = { ...draft, [field]: value };
+        setDraft(next);
+        writeNoteDraft(note.id, next);
+    };
 
     const handleSave = async (event) => {
         event.preventDefault();
-        const saved = await onSave(note.id, { title: draft.title, body: draft.body });
+        if (isSaving.current) return;
+        isSaving.current = true;
+        const saved = await onSave(note.id, draft);
+        isSaving.current = false;
         if (saved) {
             setIsEditing(false);
         }
     };
 
     const handleCancel = () => {
-        setDraft({ title: note.title, body: note.body });
+        clearNoteDraft(note.id);
+        onDismissError();
         setIsEditing(false);
     };
 
@@ -69,7 +83,7 @@ const NoteEditor = ({
                     <button
                         type="button"
                         className="analyze-editor-button"
-                        onClick={() => setIsEditing(true)}
+                        onClick={handleEdit}
                     >
                         Edit
                     </button>
@@ -92,7 +106,7 @@ const NoteEditor = ({
                         className="analyze-editor-input"
                         type="text"
                         value={draft.title}
-                        onChange={event => setDraft({ ...draft, title: event.target.value })}
+                        onChange={event => handleChange('title', event.target.value)}
                     />
 
                     <label className="analyze-editor-label" htmlFor="note-body">Body (markdown)</label>
@@ -100,7 +114,7 @@ const NoteEditor = ({
                         id="note-body"
                         className="analyze-editor-textarea"
                         value={draft.body}
-                        onChange={event => setDraft({ ...draft, body: event.target.value })}
+                        onChange={event => handleChange('body', event.target.value)}
                         rows={12}
                     />
 

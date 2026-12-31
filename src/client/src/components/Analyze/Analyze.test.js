@@ -257,6 +257,7 @@ const jsonResponse = (body, status = 200) => Promise.resolve({
 
 const noContent = () => Promise.resolve({ ok: true, status: 204, json: () => Promise.resolve(null) });
 const notFound = () => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+const failure = (status) => Promise.resolve({ ok: false, status, json: () => Promise.resolve({}) });
 const badRequest = (error) => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error }) });
 
 // Mirrors src/lib/ideaInput.js#parseBookId (and the identical rule in
@@ -390,10 +391,26 @@ const handleRequest = (url, options = {}) => {
     const note = /\/notes\/(\d+)$/.exec(url);
     if (note && method === 'PATCH') {
         const id = Number(note[1]);
+        // Mirrors src/lib/notes.js#updateNote: updatedAt is a precondition,
+        // never a field, and every save moves the stamp forward.
+        const { updatedAt, ...changes } = body;
+        const current = store.notes.find(item => item.id === id);
+        if (!current) {
+            return notFound();
+        }
+        if (updatedAt !== undefined && updatedAt !== current.updatedAt) {
+            return failure(409);
+        }
+        const nextStamp = new Date(new Date(current.updatedAt).getTime() + 1000).toISOString();
         store.notes = store.notes.map(item => (
-            item.id === id ? { ...item, ...body, updatedAt: '2026-08-18T21:00:00.000Z' } : item
+            item.id === id ? { ...item, ...changes, updatedAt: nextStamp } : item
         ));
         return jsonResponse({ note: hydrate(store.notes.find(item => item.id === id)) });
+    }
+
+    if (note && method === 'GET') {
+        const found = store.notes.find(item => item.id === Number(note[1]));
+        return found ? jsonResponse({ note: hydrate(found) }) : notFound();
     }
 
     if (note && method === 'DELETE') {
@@ -422,6 +439,7 @@ const handleRequest = (url, options = {}) => {
 beforeEach(() => {
     resetPlaces();
     localStorage.clear();
+    sessionStorage.clear();
     localStorage.setItem('token', 'test-token');
     resetStore();
     requests = [];
@@ -1434,7 +1452,11 @@ describe('Note editor', () => {
         // Assert
         const patches = requestsMatching(r => r.method === 'PATCH');
         expect(patches).toHaveLength(1);
-        expect(patches[0].body).toEqual({ title: 'Revised title', body: 'Revised body.' });
+        expect(patches[0].body).toEqual({
+            title: 'Revised title',
+            body: 'Revised body.',
+            updatedAt: '2026-08-18T20:16:00.000Z',
+        });
         await waitFor(() => expect(panel('Notes')).toHaveTextContent('Revised body.'));
     });
 
@@ -1723,6 +1745,219 @@ describe('Note editor', () => {
         expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
         expect(within(panel('Notes')).getByRole('heading', { level: 3 }))
             .toHaveTextContent('Second note');
+    });
+});
+
+describe('Note drafts and stale saves', () => {
+    const STALE = 'This note changed on another device. Copy your text, reload the note, then add it back.';
+    const EXPIRED = 'Your login expired. Your text is kept in this tab. Log in again and open this note to get it back.';
+    const FIRST_STAMP = '2026-08-18T20:16:00.000Z';
+
+    // An unsigned JWT with an id: drafts are stored per user.
+    const signIn = () => localStorage.setItem('token', [{ alg: 'HS256' }, { id: 7 }]
+        .map(part => btoa(JSON.stringify(part)))
+        .concat('signature')
+        .join('.'));
+
+    beforeEach(signIn);
+
+    const notes = () => within(panel('Notes'));
+    const press = name => clickAndSettle(notes().getByRole('button', { name }));
+    const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const patches = () => requestsMatching(r => r.method === 'PATCH');
+    const heading = () => notes().getByRole('heading', { level: 3 }).textContent;
+    const storedDrafts = () => Object.keys(sessionStorage).filter(key => key.startsWith('noteDraft:'));
+
+    const seed = () => addNote({ title: 'Light and dark', body: 'Original.',
+                                 reference: { bookId: 1, chapter: 1, startVerse: 1, endVerse: 1 } });
+
+    const open = async () => {
+        const view = await renderAnalyze('/analyze?l=1.1&r=40.1');
+        await waitForPanels();
+        await waitFor(() => expect(noteRows().length).toBeGreaterThan(0));
+        await clickAndSettle(noteRows()[0]);
+        return view;
+    };
+
+    const openAndType = async () => {
+        const note = seed();
+        const view = await open();
+        await press('Edit');
+        type('Body (markdown)', 'Typed body.');
+        return { note, view };
+    };
+
+    const changeElsewhere = () => {
+        store.notes = store.notes.map(note => ({
+            ...note, title: 'Server title', updatedAt: '2026-08-19T09:00:00.000Z',
+        }));
+    };
+
+    // Answers one method on /notes/:id with a status; all else as usual.
+    const failNotes = (method, status) => global.fetch.mockImplementation((url, options = {}) => (
+        options.method === method && /\/notes\/\d+$/.test(url) ? failure(status) : handleRequest(url, options)
+    ));
+
+    const nextChapter = async () => {
+        await clickAndSettle(within(panel('Passage')).getByRole('button', { name: 'Next chapter' }));
+        await waitFor(() => expect(titleOf('Passage')).toBe('Genesis 2'));
+    };
+
+    test('a stored draft reopens in edit mode with its text', async () => {
+        const { view } = await openAndType();
+        view.unmount();
+
+        await open();
+
+        expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Typed body.');
+        expect(screen.getByLabelText('Title')).toHaveValue('Light and dark');
+    });
+
+    test('Save keeps the stamp editing began from, not a newer one seen since', async () => {
+        await openAndType();
+        changeElsewhere();
+        await press('Remove reference Genesis 1:1');
+
+        await press('Save');
+
+        expect(patches()[0].body).toEqual({ title: 'Light and dark', body: 'Typed body.', updatedAt: FIRST_STAMP });
+        expect(notes().getByRole('alert')).toHaveTextContent(STALE);
+        expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Typed body.');
+    });
+
+    test.each([
+        ['on its chapter', async () => {}],
+        ['outside the current chapter', nextChapter],
+    ])('two saves in a row both succeed for a note %s', async (_, move) => {
+        await openAndType();
+        await move();
+        await press('Save');
+        await press('Edit');
+        type('Body (markdown)', 'Second body.');
+
+        await press('Save');
+
+        expect(store.notes[0].body).toBe('Second body.');
+        expect(notes().queryByRole('alert')).not.toBeInTheDocument();
+        expect(notes().getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    });
+
+    test('a second save succeeds before the list has caught up with the first', async () => {
+        await openAndType();
+        global.fetch.mockImplementation((url, options) => (
+            /\/notes\?/.test(url) ? new Promise(() => {}) : handleRequest(url, options)
+        ));
+        await press('Save');
+        await press('Edit');
+        type('Body (markdown)', 'Second body.');
+
+        await press('Save');
+
+        expect(store.notes[0].body).toBe('Second body.');
+    });
+
+    test('pressing Save twice before the answer sends one PATCH', async () => {
+        await openAndType();
+        const save = notes().getByRole('button', { name: 'Save' });
+
+        await act(async () => {
+            fireEvent.click(save);
+            fireEvent.click(save);
+        });
+
+        expect(patches()).toHaveLength(1);
+    });
+
+    test('after a 409, Cancel shows the newer note and editing it again saves', async () => {
+        await openAndType();
+        changeElsewhere();
+        await press('Save');
+        expect(notes().getByRole('alert')).toHaveTextContent(STALE);
+        expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Typed body.');
+        expect(storedDrafts()).toHaveLength(1);
+
+        await press('Cancel');
+
+        expect(heading()).toBe('Server title');
+        expect(notes().queryByRole('alert')).not.toBeInTheDocument();
+        expect(storedDrafts()).toHaveLength(0);
+
+        await press('Edit');
+        type('Body (markdown)', 'Again.');
+        await press('Save');
+
+        expect(store.notes[0].body).toBe('Again.');
+        expect(notes().queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('a 401 keeps the text and offers a log in link that leaves the draft', async () => {
+        await openAndType();
+        failNotes('PATCH', 401);
+
+        await press('Save');
+
+        expect(notes().getByRole('alert')).toHaveTextContent(EXPIRED);
+        const link = notes().getByRole('link', { name: 'Log in' });
+        expect(link).toHaveAttribute('href', '/login');
+        await clickAndSettle(link);
+        expect(storedDrafts()).toHaveLength(1);
+    });
+
+    test('other failures offer no log in link and keep the draft', async () => {
+        await openAndType();
+        failNotes('PATCH', 500);
+
+        await press('Save');
+
+        expect(notes().getByRole('alert')).toHaveTextContent('The server ran into a problem.');
+        expect(notes().queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
+        expect(storedDrafts()).toHaveLength(1);
+    });
+
+    test('after a new login the saved note opens with the text, and a stale one gets 409', async () => {
+        const { note, view } = await openAndType();
+        view.unmount();
+        changeElsewhere();
+        signIn();
+        // The reader had moved to a chapter the note does not touch.
+        store.location = { primary: { bookId: 1, chapter: 2 }, compare: null, noteId: note.id };
+
+        await renderAnalyze('/analyze');
+        await waitForPanels();
+        await waitFor(() => expect(screen.getByLabelText('Body (markdown)')).toHaveValue('Typed body.'));
+        await press('Save');
+
+        expect(patches()[0].body.updatedAt).toBe(FIRST_STAMP);
+        expect(notes().getByRole('alert')).toHaveTextContent(STALE);
+    });
+
+    test('a successful save clears the stored draft', async () => {
+        await openAndType();
+        expect(storedDrafts()).toHaveLength(1);
+
+        await press('Save');
+
+        expect(storedDrafts()).toHaveLength(0);
+    });
+
+    test('a confirmed delete clears the stored draft', async () => {
+        await openAndType();
+        expect(storedDrafts()).toHaveLength(1);
+        await press('Delete note');
+
+        await press('Delete the note');
+
+        expect(storedDrafts()).toHaveLength(0);
+    });
+
+    test('a failed delete keeps the stored draft', async () => {
+        await openAndType();
+        failNotes('DELETE', 500);
+        await press('Delete note');
+
+        await press('Delete the note');
+
+        expect(storedDrafts()).toHaveLength(1);
     });
 });
 

@@ -278,6 +278,16 @@ const Analyze = () => {
         return created;
     }, [createIdea, importIdea, primary.bookId]);
 
+    // The saved copy is retained so the next edit starts from its new stamp,
+    // and so is the newer one a refused save turns up.
+    const handleSaveNote = useCallback(async (noteId, changes) => {
+        const note = await notes.updateNote(noteId, changes, retain);
+        if (note) {
+            retain(note);
+        }
+        return note;
+    }, [notes, retain]);
+
     const handleDeleteNote = useCallback(async (noteId) => {
         const removed = await notes.removeNote(noteId);
         if (removed) {
@@ -452,6 +462,8 @@ const Analyze = () => {
                             isLoading={notes.isLoading}
                             error={notes.error}
                             actionError={notes.actionError || chapterIdeaError}
+                            needsLogin={notes.needsLogin}
+                            onDismissError={notes.dismissActionError}
                             activeNote={activeNote}
                             hoveredNoteId={hoveredNoteId}
                             scrollRequest={scrollRequest}
@@ -464,7 +476,7 @@ const Analyze = () => {
                             onCreateIdea={handleCreateIdea}
                             onImportIdea={importIdea}
                             onRemoveChapterIdea={removeImport}
-                            onSaveNote={notes.updateNote}
+                            onSaveNote={handleSaveNote}
                             onDeleteNote={handleDeleteNote}
                             onAddPassage={handleAddPassage}
                             onRemoveReference={notes.removeReference}

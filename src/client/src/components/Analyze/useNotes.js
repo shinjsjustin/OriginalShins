@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchJson } from '../../config/api';
+import { fetchJson, saveNoteError } from '../../config/api';
+import { clearNoteDraft } from '../../config/noteDrafts';
 
 // The notes for one chapter, plus every write that can change them.
 //
@@ -17,6 +18,9 @@ const useNotes = (position) => {
     const [answeredKey, setAnsweredKey] = useState(null);
     const [error, setError] = useState('');
     const [actionError, setActionError] = useState('');
+    // True when a save was refused for an expired login, which the panel
+    // answers with a way to log in again.
+    const [needsLogin, setNeedsLogin] = useState(false);
     const [revision, setRevision] = useState(0);
 
     const { bookId, chapter } = position;
@@ -51,14 +55,17 @@ const useNotes = (position) => {
     // message the panel can show, and on success bump the revision so both the
     // list and the highlights reload from the server rather than from a guess
     // about what the write did.
-    const run = useCallback(async (operation) => {
+    const run = useCallback(async (operation, onError) => {
         try {
             const result = await operation();
             setActionError('');
+            setNeedsLogin(false);
             setRevision(previous => previous + 1);
             return result;
         } catch (err) {
             setActionError(err.message);
+            setNeedsLogin(false);
+            if (onError) onError(err);
             return null;
         }
     }, []);
@@ -69,12 +76,32 @@ const useNotes = (position) => {
         () => fetchJson('/notes', { method: 'POST', body }).then(data => data.note)
     ), [run]);
 
-    const updateNote = useCallback((noteId, changes) => run(
-        () => fetchJson(`/notes/${noteId}`, { method: 'PATCH', body: changes }).then(data => data.note)
+    // `onNewer` receives the server's copy when the save was refused as stale.
+    // The draft and its stamp are left as they were.
+    const updateNote = useCallback((noteId, changes, onNewer) => run(
+        async () => {
+            const { note } = await fetchJson(`/notes/${noteId}`, { method: 'PATCH', body: changes });
+            clearNoteDraft(noteId);
+            return note;
+        },
+        err => {
+            setActionError(saveNoteError(err));
+            setNeedsLogin(err.status === 401);
+            if (err.status !== 409) return;
+
+            fetchJson(`/notes/${noteId}`)
+                .then(data => onNewer(data.note))
+                // The conflict message already on screen still stands.
+                .catch(() => {});
+        }
     ), [run]);
 
     const removeNote = useCallback((noteId) => run(
-        () => fetchJson(`/notes/${noteId}`, { method: 'DELETE' }).then(() => true)
+        async () => {
+            await fetchJson(`/notes/${noteId}`, { method: 'DELETE' });
+            clearNoteDraft(noteId);
+            return true;
+        }
     ), [run]);
 
     const addReference = useCallback((noteId, reference) => run(
@@ -105,7 +132,10 @@ const useNotes = (position) => {
             .then(data => data.note)
     ), [run]);
 
-    const dismissActionError = useCallback(() => setActionError(''), []);
+    const dismissActionError = useCallback(() => {
+        setActionError('');
+        setNeedsLogin(false);
+    }, []);
 
     return {
         notes,
@@ -113,6 +143,7 @@ const useNotes = (position) => {
         isLoading,
         error,
         actionError,
+        needsLogin,
         dismissActionError,
         revision,
         createNote,

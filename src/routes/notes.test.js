@@ -72,6 +72,16 @@ async function withApp(t, fn) {
     }
 }
 
+test('PATCH saves the body Analyze sends', async (t) => {
+    await withApp(t, async ({ patch, row }) => {
+        const res = await patch({ title: 'Typed title', body: 'Typed body.', updatedAt: NOW.toISOString() });
+
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(res.json.note.title, 'Typed title');
+        assert.strictEqual(row().body, 'Typed body.');
+    });
+});
+
 test('PATCH with a stale updatedAt answers 409 and writes nothing', async (t) => {
     await withApp(t, async ({ patch, updates }) => {
         const res = await patch({ body: 'late', updatedAt: '2026-03-05T11:00:00.000Z' });

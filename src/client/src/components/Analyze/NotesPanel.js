@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import PanelFooter from './PanelFooter';
 import NoteListItem from './NoteListItem';
 import IdeaListItem from './IdeaListItem';
@@ -42,6 +43,8 @@ const NotesPanel = ({
     isLoading,
     error,
     actionError,
+    needsLogin,
+    onDismissError,
     activeNote,
     hoveredNoteId,
     scrollRequest,
@@ -135,6 +138,7 @@ const NotesPanel = ({
                 {actionError && (
                     <p className="analyze-message analyze-message--error" role="alert">
                         {actionError}
+                        {needsLogin && <> <Link to="/login">Log in</Link></>}
                     </p>
                 )}
 
@@ -155,6 +159,7 @@ const NotesPanel = ({
                         onSaveIdeas={onSaveIdeas}
                         onSaveTopics={onSaveTopics}
                         onClose={onCloseNote}
+                        onDismissError={onDismissError}
                     />
                 )}
 
