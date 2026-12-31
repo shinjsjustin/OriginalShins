@@ -28,6 +28,7 @@ const SECONDS_PER_DAY = 86400;
 // Steps: { click: sel } | { type: [sel, text] } | { wait: sel } | { waitText: [sel, text] }
 // | { tap: sel } (hit-tests, then a real mouse press at the centre)
 // | { hit: sel } (fails unless the element at sel's centre is sel or inside it)
+// | { expectValue: [sel, text] } (waits until the field's value contains text)
 // | { scrollTo: y | 'bottom' } | { gone: sel } | { expectScrollY: [min, max] }
 // | { below: [sel, ref] } (fails unless sel's top is at or below ref's bottom)
 // | { noneVisible: sel } | { someVisible: sel } | { tapInView: sel } (taps the first
@@ -80,6 +81,19 @@ const WRITE_NOTE = [
     { tap: '.analyze-editor-actions .analyze-editor-button--primary' },
     { waitText: ['.analyze-editor-title', 'The teacher washes feet'] },
 ];
+
+const NOTES_PANEL = '.analyze-panel--notes:not([hidden])';
+const NOTE_ALERT = `${NOTES_PANEL} [role="alert"]`;
+const NOTE_URL = (id) => `/analyze?l=45.1&r=40.1&note=${id}`;
+const UNSAVED_TEXT = 'Typed here and not saved yet. ';
+const TYPE_IN_NOTE = [
+    { wait: `${NOTES_PANEL} .analyze-editor` },
+    { tap: '.analyze-editor-toolbar .analyze-editor-button:nth-child(2)' },
+    { type: ['#note-body', UNSAVED_TEXT] },
+];
+const EXPECT_NOTE_TEXT = [{ expectValue: ['#note-body', UNSAVED_TEXT] }, { hit: '#note-body' }];
+const SAVE_NOTE = { tap: '.analyze-editor-actions .analyze-editor-button--primary' };
+const PINNED_BODY = '#pinned-note-102-body';
 
 const PHASES = {
     p2: [
@@ -258,6 +272,50 @@ const PHASES = {
             { expectTopVerse: ['compare', STICKY_VERSE] },
         ] },
     ].map((state) => ({ ...state, viewportOnly: true })),
+    'note-guard': [
+        { name: 'delete-question', url: NOTE_URL(101), viewportOnly: true, steps: [
+            { wait: `${NOTES_PANEL} .analyze-editor` },
+            { tap: '.analyze-editor-toolbar .analyze-editor-button--danger' },
+            { waitText: ['.thoughts-confirm-question', 'Delete this note?'] },
+            { hit: '.thoughts-confirm button:nth-of-type(1)' },
+            { hit: '.thoughts-confirm button:nth-of-type(2)' },
+        ] },
+        { name: 'chapter-change', url: NOTE_URL(101), viewportOnly: true, steps: [
+            ...TYPE_IN_NOTE,
+            { tap: SWITCHER_BUTTONS[1], ...PHONE },
+            { click: `${PRIMARY} .analyze-footer-button[aria-label="Next chapter"]` },
+            { waitText: [STRIP, 'Romans 2'], ...PHONE },
+            { waitText: [`${PRIMARY} ${HEADER}`, 'Romans 2'], ...DESKTOP },
+            { tap: SWITCHER_BUTTONS[2], ...PHONE },
+            ...EXPECT_NOTE_TEXT,
+        ] },
+        { name: 'analyze-stale', url: NOTE_URL(102), viewportOnly: true, steps: [
+            ...TYPE_IN_NOTE,
+            SAVE_NOTE,
+            { waitText: [NOTE_ALERT, 'This note changed on another device.'] },
+            ...EXPECT_NOTE_TEXT,
+            { hit: NOTE_ALERT },
+        ] },
+        { name: 'thoughts-stale', url: '/thoughts?book=45', steps: [
+            // Focusing the row mounts its pencil; the second press unselects it.
+            { tap: '.thoughts-pin-check' },
+            { tap: '.thoughts-pin-check' },
+            { tap: '.thoughts-pin-edit' },
+            { type: [PINNED_BODY, UNSAVED_TEXT] },
+            { tap: '.thoughts-pin-form button[type="submit"]' },
+            { waitText: ['.thoughts-message--error', 'This note changed on another device.'] },
+            { expectValue: [PINNED_BODY, UNSAVED_TEXT] },
+            { hit: PINNED_BODY },
+            { hit: '.thoughts-message--error' },
+        ] },
+        { name: 'analyze-expired', url: NOTE_URL(103), viewportOnly: true, steps: [
+            ...TYPE_IN_NOTE,
+            SAVE_NOTE,
+            { waitText: [NOTE_ALERT, 'Your text is kept in this tab.'] },
+            ...EXPECT_NOTE_TEXT,
+            { hit: `${NOTE_ALERT} a` },
+        ] },
+    ],
     p3: [
         {
             name: 'analyze-scrolls-covering',
@@ -543,6 +601,11 @@ const runStep = async (cdp, sessionId, step) => {
             cdp, sessionId, `window.scrollY >= ${min} && window.scrollY <= ${max}`,
             `scrollY is not within ${min}-${max}`,
         );
+    }
+    if (step.expectValue) {
+        const [selector, text] = step.expectValue;
+        const probe = `((document.querySelector(${JSON.stringify(selector)}) || {}).value || '').includes(${JSON.stringify(text)})`;
+        return waitUntil(cdp, sessionId, probe, `${selector} does not hold "${text}"`);
     }
     if (step.wait) return waitFor(cdp, sessionId, step.wait);
     if (step.waitText) return waitForText(cdp, sessionId, ...step.waitText);

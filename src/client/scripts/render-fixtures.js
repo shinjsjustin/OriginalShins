@@ -107,12 +107,28 @@ const toSummary = ({ blocks, ...scroll }) => {
 };
 
 const NOTE_TIME = '2026-11-19T10:00:00.000Z';
+const NOTE_WRITE_STEP_MS = 1000;
+
+// Notes already written, for the note-guard states. They sit in Romans 1, which
+// no other phase opens, with ids clear of the ones POST hands out.
+const SEEDED_NOTES = [
+    { id: 101, title: 'No condemnation', body: 'Paul starts from what God has already done.' },
+    { id: 102, title: 'Changed elsewhere', body: 'This one was also edited on the laptop.' },
+    { id: 103, title: 'Left open overnight', body: 'The login ran out while this was open.' },
+];
+// The notes whose every PATCH is refused, and with what.
+const REFUSED_PATCHES = {
+    102: { status: 409, body: { error: 'Note was changed elsewhere' } },
+    103: { status: 401, body: { error: 'Token expired' } },
+};
+const PINNED_NOTE = SEEDED_NOTES[1];
 
 const createFixtureApi = () => {
     const scrolls = buildScrolls();
     const notes = [];
     let nextNoteId = 1;
     let nextReferenceId = 1;
+    let noteWrites = 0;
 
     const addReference = (note, reference) => {
         const book = BOOKS.find((b) => b.id === reference.bookId);
@@ -125,6 +141,11 @@ const createFixtureApi = () => {
             endIndex: verseIndexOf(reference.endVerse),
         });
     };
+    SEEDED_NOTES.forEach((seed) => {
+        const note = { ...seed, createdAt: NOTE_TIME, updatedAt: NOTE_TIME, references: [], ideas: [], topics: [] };
+        addReference(note, { bookId: FIXTURE_BOOKS.ROMANS, chapter: 1, startVerse: 1, endVerse: 1 });
+        notes.push(note);
+    });
     const notesFor = (bookId, chapter) => {
         const touches = (note) => note.references.some((r) => r.bookId === bookId && r.chapter === chapter);
         return {
@@ -170,10 +191,19 @@ const createFixtureApi = () => {
             return { status: 201, body: { note } };
         }
         if (note && method === 'PATCH' && !noteMatch[2]) {
-            Object.assign(note, { ...(body.title !== undefined && { title: body.title }), ...(body.body !== undefined && { body: body.body }), updatedAt: NOTE_TIME });
+            if (REFUSED_PATCHES[note.id]) return REFUSED_PATCHES[note.id];
+            noteWrites += 1;
+            const updatedAt = new Date(Date.parse(NOTE_TIME) + noteWrites * NOTE_WRITE_STEP_MS).toISOString();
+            Object.assign(note, { ...(body.title !== undefined && { title: body.title }), ...(body.body !== undefined && { body: body.body }), updatedAt });
             return { status: 200, body: { note } };
         }
         if (note && method === 'GET' && !noteMatch[2]) return { status: 200, body: { note } };
+        if (method === 'GET' && path === '/pins') {
+            const { id: itemId, title } = PINNED_NOTE;
+            return { status: 200, body: { pins: [{ itemType: 'note', itemId, title, createdAt: NOTE_TIME }] } };
+        }
+        if (method === 'GET' && path.startsWith('/topics?')) return { status: 200, body: { topics: [] } };
+        if (method === 'GET' && path.startsWith('/ideas?')) return { status: 200, body: { ideas: [] } };
         if (method === 'GET' && path === '/ideas') return { status: 200, body: { ideas: [] } };
         if (method === 'GET' && path.startsWith('/chapter-ideas?')) return { status: 200, body: { ideas: [] } };
         if (path === '/user/location') return { status: 200, body: { location: null } };
