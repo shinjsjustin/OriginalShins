@@ -29,6 +29,19 @@ const NO_CONTENT = 204;
 const messageForStatus = (status) =>
     MESSAGE_BY_STATUS[status] || `Request failed (${status}).`;
 
+// A 403 also means an account whose access was removed; only its body says so.
+const messageForResponse = async (response) => {
+    if (response.status === 403) {
+        try {
+            const body = await response.json();
+            if (body?.code === 'access_denied') return 'This account no longer has access.';
+        } catch {
+            // Unreadable body: the status message below still applies.
+        }
+    }
+    return messageForStatus(response.status);
+};
+
 // Saving a note has its own wording for the two failures that leave the
 // reader holding unsaved text.
 const NOTE_SAVE_MESSAGE_BY_STATUS = {
@@ -69,7 +82,7 @@ export const fetchJson = async (path, { signal, method = 'GET', body } = {}) => 
     }
 
     if (!response.ok) {
-        const error = new Error(messageForStatus(response.status));
+        const error = new Error(await messageForResponse(response));
         error.status = response.status;
         throw error;
     }

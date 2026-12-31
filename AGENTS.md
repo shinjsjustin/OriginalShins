@@ -32,6 +32,8 @@ BibleApp/
     │       └── 011_scrolls.sql     # api_keys, scrolls, scroll_chapters, scroll_blocks
     ├── lib/                        # Query + validation modules the routes share
     │   ├── params.js               # Positive-integer parsing, canon bounds
+    │   ├── access.js               # MIN_ACCESS_LEVEL + an account's current level
+    │   ├── loginLimit.js           # In-memory limit on failed logins per address
     │   ├── chapters.js             # Chapter lookup + a chapter's verses
     │   ├── references.js           # note_references reads/writes; index resolution
     │   ├── notes.js                # notes reads/writes, all scoped by user_id
@@ -76,12 +78,12 @@ BibleApp/
     │       ├── load-rows.js        # transactional clear-and-reload
     │       └── verify.js           # post-import count assertions
     ├── middleware/
-    │   ├── isAuth.js               # JWT Bearer token validator
+    │   ├── isAuth.js               # JWT Bearer token + current access level
     │   ├── isReadKey.js            # Static read-key validator for /api/bourne
     │   └── isScrollKey.js          # Per-user scr_ key validator for /api/agent
     └── routes/
         ├── auth.js                 # POST /api/auth/register, /api/auth/login
-        ├── user.js                 # GET  /api/user/me  (protected)
+        ├── user.js                 # /api/user: me, location, reading-days (protected)
         ├── books.js                # GET  /api/books    (protected, cached)
         ├── chapter.js              # GET  /api/chapter/:bookId/:chapter
         ├── notes.js                # GET/POST/PATCH/DELETE /api/notes (+ one note, references, ideas, topics)
@@ -168,6 +170,7 @@ BibleApp/
                 │   ├── useActiveNote.js    # Which note the editor is showing
                 │   ├── useSelectedVerses.js# The page's one verse selection
                 │   ├── useSavedLocation.js # Reads the saved location on arrival, writes it as the reader moves
+                │   ├── useReadingDay.js    # POSTs a reading day for a restored, reloaded or returned-to chapter
                 │   ├── pageScroll.js       # Per-panel window scroll positions, kept in memory for the session
                 │   ├── usePageScroll.js    # Pixel fallback: records and restores the window scroll for the visible phone panel
                 │   ├── readingPlace.js     # Pure: the verse or note row a panel was reading, and the analyze.readingPlace.v1 store
@@ -264,15 +267,19 @@ BibleApp/
 1. User fills Register form
    └─ POST /api/auth/register  { name, email, password }
       ├─ bcrypt.hash(password, 10)
-      ├─ INSERT INTO admin (access_level = 0)   ← pending approval
+      ├─ INSERT INTO admin (access_level = 1)   ← usable at once
       └─ 201 → redirect to /post-register
 
-2. Admin grants access_level >= 1 (out of band — direct DB or admin UI)
+2. Access is removed by setting access_level to 0 (out of band, direct DB)
 
 3. User fills Login form
    └─ POST /api/auth/login  { email, password }
+      ├─ 400 if either is missing
+      ├─ 429 + Retry-After once the address has 10 failures in 15 minutes
       ├─ SELECT * FROM admin WHERE email = ?
       ├─ bcrypt.compare(password, hash)
+      ├─ 401 for an unknown email or a wrong password (same answer)
+      ├─ 403 if access_level < 1
       └─ jwt.sign({ email, id, access }, JWT_SECRET, { expiresIn: '8h' })
          └─ 200 { token } → localStorage.setItem('token', token)
                           → navigate('/analyze')
@@ -282,11 +289,23 @@ BibleApp/
       └─ isAuth middleware: jwt.verify(token, JWT_SECRET)
          ├─ 401 if token missing or expired (log in again)
          ├─ 403 if token otherwise invalid
+         ├─ reads access_level from admin on every request
+         ├─ 403 { code: 'access_denied' } if below 1 or the account is gone
          └─ sets req.user = decoded payload → next()
 
 5. Logout
    └─ localStorage.removeItem('token') + clearAllNoteDrafts() → navigate('/')
 ```
+
+The login limit (`lib/loginLimit.js`) is held in memory and keyed by `req.ip`,
+with `trust proxy` set to 1. nginx must therefore send
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, or all visitors
+share one address. The app port must not be public, or a client could forge
+that header.
+
+The `/api/bourne` and `/api/agent` doors use their own keys (below); `/api/agent`
+also refuses a key whose owner is below level 1. An unknown path under `/api`
+answers a JSON 404, never the React page.
 
 ---
 
@@ -667,8 +686,9 @@ the stamp by at least one second, so two saves in one second cannot both land.
 Both note forms (here and the pinned panel on `/thoughts`) keep unsaved text in
 `sessionStorage` through `config/noteDrafts.js`, one draft per user and note,
 with its stamp. Opening the form again restores it, even after an expired login
-(401). Save, Cancel, deleting the note and logging out clear it; a failed write
-keeps it. `saveNoteError` in `config/api.js` words the 401 and 409.
+(401). A successful save settles the draft: it is cleared, or, if more was typed
+while the save ran, kept with the new stamp. Cancel, deleting the note and
+logging out clear it; a failed write keeps it. `saveNoteError` in `config/api.js` words the 401 and 409.
 
 Titles are capped at 255 characters. Note, idea and topic text is capped at
 65,535 **bytes** of UTF-8 (the `TEXT` column limit), and `app.js` accepts JSON
@@ -719,6 +739,7 @@ rather than in `links.js` because the other two specs link notes, and a note
 has no book. The Thoughts panel's per-book filter means the refusal is
 practically unreachable through the UI — but the panel drops that filter when
 the corpus cannot load, so the filter is the convenience and this is the rule.
+`PUT /api/ideas/:id/topic`, the one-membership move, answers the same 422.
 
 ### Scoping
 
@@ -1180,7 +1201,8 @@ exactly as a logged-in request would be. Generate the key with
 - **`GET /api/bourne/notes`** answers a page of notes, most recently edited
   first. Params: `since` (`YYYY-MM-DD`, notes updated on or after that local
   day), `book` (book id), `chapter` (only valid with `book`, else **400**),
-  `limit` (default 50, max 200) and `offset` (default 0). Answers
+  `limit` (default 50, max 200) and `offset` (default 0, max 4294967295; above
+  it is **400**). Answers
   `{ notes, hasMore, limit, offset }`. Each note is `{ id, title, body,
   createdAt, updatedAt, references: [{ bookId, bookName, chapter, startVerse,
   endVerse }], ideas: [{ id, title, topics: [{ id, name }] }], topics: [{ id,
@@ -1197,6 +1219,10 @@ date comes from `readingDay.js` in `READING_TIME_ZONE` (default
 `America/Los_Angeles`), not from UTC, so a late-evening read counts for the
 reader's own day. A failed log is written to the server log and does not fail
 the save. The same migration adds `admin.last_location_saved_at`.
+
+`POST /api/user/reading-days` `{ bookId, chapter }` logs a chapter without
+touching the saved location (204, or 400). `useReadingDay` sends it for a
+chapter the page restored, reloaded or was returned to.
 
 **Days before logging began are derived.** `reading_days` only starts when the
 first reading is logged. For a history range reaching earlier than that first

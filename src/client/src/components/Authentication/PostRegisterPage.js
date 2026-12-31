@@ -1,16 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// Shown after a successful registration.
-// New accounts are access_level 0 (pending) until an admin approves them.
+// Shown after a successful registration. The account can log in right away.
 const PostRegisterPage = () => {
     const navigate = useNavigate();
 
     return (
         <div style={{ textAlign: 'center', marginTop: '50px' }}>
             <h1>Registration Successful</h1>
-            {/* TODO: Update this message to match your approval flow */}
-            <p>Your account has been created. Please wait for an administrator to grant you access.</p>
+            <p>Your account is ready. You can log in now.</p>
             <button
                 onClick={() => navigate('/')}
                 style={{ marginTop: '20px', padding: '10px 20px', fontSize: '16px', cursor: 'pointer' }}

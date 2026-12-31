@@ -31,6 +31,32 @@ test.each([
     expect(err.message).toBe(message);
 });
 
+const SESSION_INVALID = 'Your session is no longer valid. Please log in again.';
+
+test.each([
+    [
+        'code access_denied',
+        async () => ({ message: 'Access denied', code: 'access_denied' }),
+        'This account no longer has access.',
+    ],
+    ['another body', async () => ({ message: 'Token is INVALID' }), SESSION_INVALID],
+    ['a null body', async () => null, SESSION_INVALID],
+    [
+        'an unreadable body',
+        async () => {
+            throw new SyntaxError('Unexpected token <');
+        },
+        SESSION_INVALID,
+    ],
+])('a 403 with %s rejects with its message', async (_name, json, message) => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403, json });
+
+    const err = await rejectionOf(fetchJson('/notes/1'));
+
+    expect(err.status).toBe(403);
+    expect(err.message).toBe(message);
+});
+
 test('a network failure rejects with no status', async () => {
     global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
 
