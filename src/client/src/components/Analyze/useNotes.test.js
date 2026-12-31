@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useNotes from './useNotes';
 import { fetchJson } from '../../config/api';
+import { readNoteDraft, writeNoteDraft } from '../../config/noteDrafts';
 
 jest.mock('../../config/api');
 
@@ -58,4 +59,24 @@ test('stops loading when the first answer is an error', async () => {
 
     await waitFor(() => expect(result.current.error).toBe('We could not find that.'));
     expect(result.current.isLoading).toBe(false);
+});
+
+test('a save leaves newer text in the draft, stamped with the saved version', async () => {
+    localStorage.setItem('token', [{ alg: 'HS256' }, { id: 7 }]
+        .map(part => btoa(JSON.stringify(part)))
+        .concat('signature')
+        .join('.'));
+    fetchJson.mockResolvedValue(chapterOne);
+    const { result } = renderHook(() => useNotes({ bookId: 1, chapter: 1 }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    writeNoteDraft(1, { title: 't', body: 'newer', updatedAt: 'old' });
+    fetchJson.mockResolvedValueOnce({ note: { id: 1, updatedAt: 'new' } });
+
+    await act(async () => {
+        await result.current.updateNote(1, { title: 't', body: 'sent', updatedAt: 'old' });
+    });
+
+    expect(readNoteDraft(1)).toEqual({ title: 't', body: 'newer', updatedAt: 'new' });
+    localStorage.clear();
+    sessionStorage.clear();
 });

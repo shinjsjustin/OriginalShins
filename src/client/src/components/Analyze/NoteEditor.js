@@ -38,8 +38,12 @@ const NoteEditor = ({
     const [draft, setDraft] = useState(() => storedDraft || draftOf(note));
     // A second submit would carry the stamp the first is about to replace.
     const isSaving = useRef(false);
+    // What was typed since the last Save, Edit or Cancel. A ref, because the
+    // save's answer arrives in a closure that only knows the text it sent.
+    const typed = useRef(null);
 
     const handleEdit = () => {
+        typed.current = null;
         setDraft(draftOf(note));
         setIsEditing(true);
     };
@@ -47,6 +51,7 @@ const NoteEditor = ({
     const handleChange = (field, value) => {
         const next = { ...draft, [field]: value };
         setDraft(next);
+        typed.current = next;
         writeNoteDraft(note.id, next);
     };
 
@@ -54,14 +59,21 @@ const NoteEditor = ({
         event.preventDefault();
         if (isSaving.current) return;
         isSaving.current = true;
+        typed.current = null;
         const saved = await onSave(note.id, draft);
         isSaving.current = false;
-        if (saved) {
-            setIsEditing(false);
+        if (!saved) return;
+
+        const latest = typed.current;
+        if (latest && (latest.title !== draft.title || latest.body !== draft.body)) {
+            setDraft(current => ({ ...current, updatedAt: saved.updatedAt }));
+            return;
         }
+        setIsEditing(false);
     };
 
     const handleCancel = () => {
+        typed.current = null;
         clearNoteDraft(note.id);
         onDismissError();
         setIsEditing(false);

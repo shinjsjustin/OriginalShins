@@ -41,8 +41,9 @@ afterEach(() => {
 
 const openForm = async ({ itemType = 'note', onSave = jest.fn().mockResolvedValue({ id: 3 }) } = {}) => {
     const onCancel = jest.fn();
+    let unmount;
     await act(async () => {
-        render(
+        ({ unmount } = render(
             <PinnedItem
                 pin={{ itemType, itemId: 3, title: 'Title' }}
                 isEditing
@@ -52,9 +53,9 @@ const openForm = async ({ itemType = 'note', onSave = jest.fn().mockResolvedValu
                 onSave={onSave}
                 onDelete={jest.fn()}
             />
-        );
+        ));
     });
-    return { onSave, onCancel };
+    return { onSave, onCancel, unmount };
 };
 
 const type = (label, value) =>
@@ -153,5 +154,86 @@ describe('note drafts in the pinned form', () => {
 
         expect(onSave).toHaveBeenCalledWith(expect.anything(), changes);
         expect(readNoteDraft(3).body).toBe('Kept text');
+    });
+});
+
+describe('typing while a save runs', () => {
+    const NEW_STAMP = '2026-03-05T13:00:00.000Z';
+
+    // The first save waits for answer(); later ones resolve at once.
+    const openHeldForm = async (itemType) => {
+        let release;
+        const onSave = jest.fn()
+            .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+            .mockResolvedValue({ ...DETAILS[itemType], updatedAt: NEW_STAMP });
+        const view = await openForm({ itemType, onSave });
+        const answer = saved => act(async () => { release(saved); });
+        return { ...view, answer };
+    };
+
+    test('a note stays open with the newer text, and the next Save sends the new stamp', async () => {
+        const { onSave, onCancel, answer } = await openHeldForm('note');
+        type(BODY, 'Sent');
+        await press('Save');
+        type(BODY, 'Later');
+
+        await answer({ id: 3, title: 'Title', body: 'Sent', updatedAt: NEW_STAMP });
+
+        expect(onCancel).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(BODY)).toHaveValue('Later');
+        expect(readNoteDraft(3)).toEqual({ title: 'Title', body: 'Later', updatedAt: NEW_STAMP });
+
+        await press('Save');
+
+        expect(onSave).toHaveBeenLastCalledWith(
+            expect.anything(), { body: 'Later', updatedAt: NEW_STAMP }
+        );
+        expect(onCancel).toHaveBeenCalled();
+    });
+
+    test.each([
+        ['idea', 'Title', 'title'],
+        ['topic', 'Name', 'name'],
+    ])('an %s compares later changes with the saved item', async (itemType, label, field) => {
+        const original = DETAILS[itemType][field];
+        const { onSave, onCancel, answer } = await openHeldForm(itemType);
+        type(label, 'Sent');
+        await press('Save');
+        type(label, original);
+
+        await answer({ ...DETAILS[itemType], [field]: 'Sent' });
+
+        expect(onCancel).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(label)).toHaveValue(original);
+
+        await press('Save');
+
+        expect(onSave).toHaveBeenLastCalledWith(expect.anything(), { [field]: original });
+    });
+
+    test('text restored to what was sent closes as usual', async () => {
+        const { onCancel, answer } = await openHeldForm('note');
+        type(BODY, 'Sent');
+        await press('Save');
+        type(BODY, 'Later');
+        type(BODY, 'Sent');
+
+        await answer({ id: 3, title: 'Title', body: 'Sent', updatedAt: NEW_STAMP });
+
+        expect(onCancel).toHaveBeenCalled();
+        expect(readNoteDraft(3)).toBeNull();
+    });
+
+    test('a form closed during the save closes nothing, and its draft is restamped', async () => {
+        const { onCancel, answer, unmount } = await openHeldForm('note');
+        type(BODY, 'Sent');
+        await press('Save');
+        type(BODY, 'Later');
+        unmount();
+
+        await answer({ id: 3, title: 'Title', body: 'Sent', updatedAt: NEW_STAMP });
+
+        expect(onCancel).not.toHaveBeenCalled();
+        expect(readNoteDraft(3)).toEqual({ title: 'Title', body: 'Later', updatedAt: NEW_STAMP });
     });
 });

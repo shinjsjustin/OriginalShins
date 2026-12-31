@@ -1,4 +1,4 @@
-import { readNoteDraft, writeNoteDraft, clearNoteDraft, clearAllNoteDrafts } from './noteDrafts';
+import { readNoteDraft, writeNoteDraft, clearNoteDraft, clearAllNoteDrafts, settleNoteDraft } from './noteDrafts';
 
 // An unsigned JWT: jwt-decode reads the payload and checks no signature.
 const tokenFor = payload => [{ alg: 'HS256' }, payload]
@@ -114,4 +114,31 @@ test('reads null when storage is missing', () => {
         clearAllNoteDrafts();
     }).not.toThrow();
     expect(readNoteDraft(3)).toBeNull();
+});
+
+const NEW_STAMP = '2026-01-02T03:04:06.000Z';
+
+test('settling clears a draft that holds the text that was sent', () => {
+    writeNoteDraft(3, DRAFT);
+
+    settleNoteDraft(3, { title: 'On grace', body: 'typed text' }, NEW_STAMP);
+
+    expect(sessionStorage.length).toBe(0);
+});
+
+test.each([
+    ['title', { title: 'On mercy', body: 'typed text' }],
+    ['body', { title: 'On grace', body: 'older text' }],
+])('settling keeps newer %s text and takes the new stamp', (_, sent) => {
+    writeNoteDraft(3, DRAFT);
+
+    settleNoteDraft(3, sent, NEW_STAMP);
+
+    expect(readNoteDraft(3)).toEqual({ ...DRAFT, updatedAt: NEW_STAMP });
+});
+
+test('settling a note with no draft stores none', () => {
+    settleNoteDraft(3, { title: 'On grace', body: 'typed text' }, NEW_STAMP);
+
+    expect(sessionStorage.length).toBe(0);
 });

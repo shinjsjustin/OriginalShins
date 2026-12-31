@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJson } from '../../config/api';
-import { readNoteDraft, writeNoteDraft, clearNoteDraft } from '../../config/noteDrafts';
+import { readNoteDraft, writeNoteDraft, clearNoteDraft, settleNoteDraft } from '../../config/noteDrafts';
 import ConfirmButton from './ConfirmButton';
 
 // One row of the pinned panel, and — when its pencil is pressed — the form that
@@ -146,7 +146,7 @@ const noteDraftFrom = (form, detail, noteId) =>
  *
  * Save closes it only when the write landed — the page's action banner says
  * what went wrong, and closing over a failed save would throw away what was
- * typed.
+ * typed. Text typed while the save ran keeps it open for the same reason.
  */
 const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
     const form = EDIT_FORMS[pin.itemType];
@@ -156,6 +156,18 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
     const { itemId } = pin;
     // A second submit would carry the stamp the first is about to replace.
     const isSaving = useRef(false);
+    // The version later changes are compared with, once a save has made one.
+    // Held apart from `detail`, which would reseed the typed text.
+    const [savedItem, setSavedItem] = useState(null);
+    // Refs, because the save's answer arrives in a closure that only knows the
+    // text it sent, possibly after the form has closed.
+    const latestDraft = useRef(null);
+    const isMounted = useRef(false);
+
+    useEffect(() => {
+        isMounted.current = true;
+        return () => { isMounted.current = false; };
+    }, []);
 
     useEffect(() => {
         if (detail === null) {
@@ -172,6 +184,7 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
     const handleChange = (name, value) => {
         const next = { ...draft, [name]: value };
         setDraft(next);
+        latestDraft.current = next;
         if (isNote) writeNoteDraft(itemId, next);
     };
 
@@ -179,7 +192,7 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
         event.preventDefault();
         if (isSaving.current) return;
 
-        const changes = changesIn(draft, detail, form);
+        const changes = changesIn(draft, savedItem || detail, form);
         // Nothing was touched. Closing is the honest answer to "save this": the
         // saved state and the typed state already agree.
         if (Object.keys(changes).length === 0) {
@@ -189,12 +202,22 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
         }
 
         isSaving.current = true;
+        latestDraft.current = draft;
         const saved = await onSave(pin, isNote ? { ...changes, updatedAt: draft.updatedAt } : changes);
         isSaving.current = false;
-        if (saved) {
-            if (isNote) clearNoteDraft(itemId);
+        if (!saved) return;
+
+        if (isNote) settleNoteDraft(itemId, draft, saved.updatedAt);
+        // Closed or cancelled meanwhile: onCancel would close another row's form.
+        if (!isMounted.current) return;
+
+        const latest = latestDraft.current;
+        if (form.fields.every(({ name }) => latest[name] === draft[name])) {
             onCancel();
+            return;
         }
+        setSavedItem(saved);
+        if (isNote) setDraft(current => ({ ...current, updatedAt: saved.updatedAt }));
     };
 
     // Only the form's own Cancel throws the text away. The one on a load

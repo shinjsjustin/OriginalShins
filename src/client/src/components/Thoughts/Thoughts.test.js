@@ -919,6 +919,29 @@ describe('editing a pinned note', () => {
         expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
     });
 
+    test('text typed during a save stays in the form and saves over the new stamp', async () => {
+        await renderPinnedNote();
+        let release = null;
+        global.fetch = jest.fn((url, options = {}) => (
+            options.method === 'PATCH' && !release
+                ? new Promise(resolve => { release = () => resolve(handleRequest(url, options)); })
+                : handleRequest(url, options)
+        ));
+        type('Sent');
+        await clickButton('Save');
+        type('Later');
+
+        await act(async () => { release(); });
+
+        expect(screen.getByLabelText(BODY)).toHaveValue('Later');
+        await clickButton('Save');
+
+        expect(store.notes[0].body).toBe('Later');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(BODY)).not.toBeInTheDocument();
+        expect(readNoteDraft(9)).toBeNull();
+    });
+
     test('a successful delete clears the stored draft', async () => {
         await renderPinnedNote();
         type('Mine');

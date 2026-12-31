@@ -1940,6 +1940,70 @@ describe('Note drafts and stale saves', () => {
         expect(storedDrafts()).toHaveLength(0);
     });
 
+    // Holds the first PATCH's answer back until the returned function is called.
+    const holdPatch = () => {
+        let release = null;
+        global.fetch.mockImplementation((url, options = {}) => (
+            options.method === 'PATCH' && !release
+                ? new Promise(resolve => { release = () => resolve(handleRequest(url, options)); })
+                : handleRequest(url, options)
+        ));
+        return () => act(async () => { release(); });
+    };
+
+    const storedDraft = () => JSON.parse(sessionStorage.getItem(storedDrafts()[0]));
+
+    test.each([
+        ['Title', { title: 'Typed later', body: 'Typed body.' }],
+        ['Body (markdown)', { title: 'Light and dark', body: 'Typed later' }],
+    ])('%s typed during a save stays open and is saved next', async (label, text) => {
+        await openAndType();
+        const answer = holdPatch();
+        await press('Save');
+        type(label, 'Typed later');
+
+        await answer();
+
+        const { updatedAt } = store.notes[0];
+        expect(screen.getByLabelText(label)).toHaveValue('Typed later');
+        expect(storedDraft()).toEqual({ ...text, updatedAt });
+
+        await press('Save');
+
+        expect(patches()[1].body).toEqual({ ...text, updatedAt });
+        expect(store.notes[0]).toMatchObject(text);
+        expect(notes().getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+        expect(storedDrafts()).toHaveLength(0);
+    });
+
+    test('a draft typed during a save is restamped after the editor has closed', async () => {
+        await openAndType();
+        const answer = holdPatch();
+        await press('Save');
+        type('Body (markdown)', 'Typed later');
+        await press('\u2190 All notes');
+
+        await answer();
+
+        expect(storedDraft()).toEqual({
+            title: 'Light and dark', body: 'Typed later', updatedAt: store.notes[0].updatedAt,
+        });
+        expect(store.notes[0].updatedAt).not.toBe(FIRST_STAMP);
+    });
+
+    test('a form cancelled during a save stays closed when the answer arrives', async () => {
+        await openAndType();
+        const answer = holdPatch();
+        await press('Save');
+        type('Body (markdown)', 'Typed later');
+        await press('Cancel');
+
+        await answer();
+
+        expect(notes().getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+        expect(storedDrafts()).toHaveLength(0);
+    });
+
     test('a confirmed delete clears the stored draft', async () => {
         await openAndType();
         expect(storedDrafts()).toHaveLength(1);

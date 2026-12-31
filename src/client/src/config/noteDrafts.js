@@ -39,6 +39,18 @@ export const clearNoteDraft = noteId => attempt(() => {
     if (key) sessionStorage.removeItem(key);
 });
 
+// After a save: text typed since it was sent is still unsaved, and now builds
+// on the version that save made.
+export const settleNoteDraft = (noteId, sent, updatedAt) => {
+    const draft = readNoteDraft(noteId);
+    if (!draft) return;
+    if (draft.title === sent.title && draft.body === sent.body) {
+        clearNoteDraft(noteId);
+        return;
+    }
+    writeNoteDraft(noteId, { ...draft, updatedAt });
+};
+
 export const clearAllNoteDrafts = () => attempt(() => {
     // Collected first: removing while indexing would skip entries.
     Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))

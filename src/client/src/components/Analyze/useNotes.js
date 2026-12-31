@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchJson, saveNoteError } from '../../config/api';
-import { clearNoteDraft } from '../../config/noteDrafts';
+import { clearNoteDraft, settleNoteDraft } from '../../config/noteDrafts';
 
 // The notes for one chapter, plus every write that can change them.
 //
@@ -81,7 +81,7 @@ const useNotes = (position) => {
     const updateNote = useCallback((noteId, changes, onNewer) => run(
         async () => {
             const { note } = await fetchJson(`/notes/${noteId}`, { method: 'PATCH', body: changes });
-            clearNoteDraft(noteId);
+            settleNoteDraft(noteId, changes, note.updatedAt);
             return note;
         },
         err => {
