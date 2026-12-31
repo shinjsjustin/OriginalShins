@@ -297,6 +297,7 @@ const PHASES = {
             { hit: NOTE_ALERT },
         ] },
         { name: 'thoughts-stale', url: '/thoughts?book=45', steps: [
+            { tap: '.thoughts-spine', ...PHONE },
             // Focusing the row mounts its pencil; the second press unselects it.
             { tap: '.thoughts-pin-check' },
             { tap: '.thoughts-pin-check' },

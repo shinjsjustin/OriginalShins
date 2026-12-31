@@ -1116,13 +1116,21 @@ is one boolean the server cannot disagree with in any way more interesting than
 is stable across renders, and rolling back out of a closure would restore
 whichever list existed when the callback was made.
 
+### On a phone the canvas and the panel take turns
+
+Below 600px (`usePhoneLayout`) there is no room for both, so the page opens on
+the canvas with the panel as its spine, and the open panel replaces the canvas.
+`Thoughts.js` holds the collapse for that reason. The canvas is unmounted, not
+hidden, because `useCanvasSize` measures it on mount.
+
 ### Two kinds of failure, two banners
 
 A **load** error means the page has nothing to draw; an **action** error means a
 write did not land, over a page that is still correct. They are separate lines
 because they are separate facts and either can be true without the other. Each
 hook reports both, and the page shows whichever spoke — two hooks failing the
-same way at once is one server being down, and one banner says that.
+same way at once is one server being down, and one banner says that. Closing the
+pinned form with Cancel dismisses the action error.
 
 ### Notes are not edited here
 

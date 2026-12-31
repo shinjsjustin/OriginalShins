@@ -887,6 +887,8 @@ describe('editing a pinned note', () => {
         expect(screen.getByLabelText(BODY)).toHaveValue('Mine');
 
         await clickButton('Cancel');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
         await openNoteForm();
         expect(screen.getByLabelText(BODY)).toHaveValue('Newer');
 
@@ -911,6 +913,10 @@ describe('editing a pinned note', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(EXPIRED);
         expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
         expect(readNoteDraft(9)).toEqual({ title: 'Light first', body: 'Mine', updatedAt: STAMP });
+
+        await clickButton('Cancel');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
     });
 
     test('a successful delete clears the stored draft', async () => {
@@ -937,5 +943,33 @@ describe('editing a pinned note', () => {
         await clickButton('Delete note');
 
         expect(readNoteDraft(9).body).toBe('Mine');
+    });
+});
+
+describe('on a phone', () => {
+    beforeEach(() => {
+        window.matchMedia = jest.fn(() => ({
+            matches: true,
+            addEventListener: jest.fn(),
+            removeEventListener: jest.fn(),
+        }));
+    });
+
+    afterEach(() => {
+        delete window.matchMedia;
+    });
+
+    const canvas = () => screen.queryByRole('region', { name: 'Thoughts canvas' });
+
+    test('the canvas and the pinned panel take turns, canvas first', async () => {
+        await renderThoughts();
+        expect(canvas()).toBeInTheDocument();
+
+        await clickButton('Show Pinned');
+        expect(panel()).toBeInTheDocument();
+        expect(canvas()).not.toBeInTheDocument();
+
+        await clickButton('Hide Pinned');
+        expect(canvas()).toBeInTheDocument();
     });
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PinnedPanel, {
     CLEAR_CONFIRM_LABEL,
@@ -62,12 +62,21 @@ const handlersFor = (overrides) => ({
     onLink: jest.fn().mockResolvedValue(1),
     onSave: jest.fn().mockResolvedValue({ id: 1 }),
     onDelete: jest.fn().mockResolvedValue(true),
+    onDismissError: jest.fn(),
     ...overrides,
 });
 
+// The page holds the collapse; this stands in for it.
+const CollapsiblePanel = (props) => {
+    const [isCollapsed, setIsCollapsed] = useState(false);
+    return (
+        <PinnedPanel {...props} isCollapsed={isCollapsed} onCollapsedChange={setIsCollapsed} />
+    );
+};
+
 const renderPanel = ({ pins = PINS, ...overrides } = {}) => {
     const handlers = handlersFor(overrides);
-    render(<PinnedPanel pins={pins} {...handlers} />);
+    render(<CollapsiblePanel pins={pins} {...handlers} />);
     return handlers;
 };
 

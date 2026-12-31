@@ -10,6 +10,7 @@ import useThoughtsData from './useThoughtsData';
 import usePins from './usePins';
 import useThoughtsView from './useThoughtsView';
 import useBooks from '../Analyze/useBooks';
+import usePhoneLayout from '../Analyze/usePhoneLayout';
 import useBookScope from './useBookScope';
 import { clearNoteDraft } from '../../config/noteDrafts';
 import '../Styling/Thoughts.css';
@@ -87,6 +88,8 @@ const Thoughts = () => {
     const { ideaId, showIdea, resetView } = useThoughtsView();
     const { books } = useBooks();
     const { bookId, isResolving, showBook, adoptIdeaBook } = useBookScope(ideaId);
+    const isPhone = usePhoneLayout();
+    const [isPanelCollapsed, setIsPanelCollapsed] = useState(isPhone);
     // Which create form is open: 'topic', 'idea', or nothing.
     const [creatingKind, setCreatingKind] = useState(null);
     // Set only by createAndPin's own belt-and-braces guard below — see there.
@@ -101,6 +104,7 @@ const Thoughts = () => {
         error: loadError,
         actionError: dataActionError,
         needsLogin,
+        dismissActionError,
         createTopic,
         createIdea,
         updateTopic,
@@ -303,6 +307,10 @@ const Thoughts = () => {
     const isBookScoped = !loadError;
     const shownPins = isBookScoped ? pinsInBook : pins;
 
+    // A phone has no room for the canvas beside the open panel, so they take
+    // turns. Unmounted rather than hidden: the canvas measures itself on mount.
+    const isCanvasCovered = isPhone && !isPanelCollapsed;
+
     return (
         <div className="thoughts-page">
             <Navbar />
@@ -349,33 +357,35 @@ const Thoughts = () => {
                         in the idea view. The canvas keeps its size either way,
                         so the cards animate between the two rather than the
                         page resizing under them. */}
-                    <section className="thoughts-canvas" aria-label="Thoughts canvas">
-                        {(isResolving || isLoading) && <p className="thoughts-message">Loading your thoughts…</p>}
-                        {showTopicsView && (
-                            <TopicIdeaField
-                                topics={topics}
-                                ideas={ideas}
-                                emptyMessage={emptyMessage}
-                                onSelectIdea={showIdea}
+                    {!isCanvasCovered && (
+                        <section className="thoughts-canvas" aria-label="Thoughts canvas">
+                            {(isResolving || isLoading) && <p className="thoughts-message">Loading your thoughts…</p>}
+                            {showTopicsView && (
+                                <TopicIdeaField
+                                    topics={topics}
+                                    ideas={ideas}
+                                    emptyMessage={emptyMessage}
+                                    onSelectIdea={showIdea}
+                                    isPinned={isPinned}
+                                    onTogglePin={togglePin}
+                                    passagesByTopicId={passagesByTopicId}
+                                    onTopicOpen={loadPassagesFor}
+                                />
+                            )}
+
+                            {/* Outside the guards above on purpose: an orbit that
+                                is closing has already lost its idea, and a load
+                                error is not a reason to yank a view out from under
+                                the reader mid-animation. It draws nothing at all
+                                unless it has an idea in hand. */}
+                            <IdeaOrbit
+                                idea={error ? null : openIdea}
+                                notes={notes}
                                 isPinned={isPinned}
                                 onTogglePin={togglePin}
-                                passagesByTopicId={passagesByTopicId}
-                                onTopicOpen={loadPassagesFor}
                             />
-                        )}
-
-                        {/* Outside the guards above on purpose: an orbit that
-                            is closing has already lost its idea, and a load
-                            error is not a reason to yank a view out from under
-                            the reader mid-animation. It draws nothing at all
-                            unless it has an idea in hand. */}
-                        <IdeaOrbit
-                            idea={error ? null : openIdea}
-                            notes={notes}
-                            isPinned={isPinned}
-                            onTogglePin={togglePin}
-                        />
-                    </section>
+                        </section>
+                    )}
 
                     {/* Slot two: the pinned panel — the page's editing surface,
                         and the only place an item can be changed. */}
@@ -384,11 +394,14 @@ const Thoughts = () => {
                         pinnedElsewhere={pins.length - shownPins.length}
                         isBookScoped={isBookScoped}
                         isLoading={arePinsUnknown}
+                        isCollapsed={isPanelCollapsed}
+                        onCollapsedChange={setIsPanelCollapsed}
                         onUnpin={unpinMany}
                         onClear={clearPins}
                         onLink={linkPairs}
                         onSave={saveItem}
                         onDelete={deleteItem}
+                        onDismissError={dismissActionError}
                     />
                 </div>
             </main>

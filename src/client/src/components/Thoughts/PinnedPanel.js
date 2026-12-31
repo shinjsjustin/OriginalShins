@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import PinnedItem from './PinnedItem';
 import ConfirmButton from './ConfirmButton';
 import { evaluateLink } from './linkRules';
+import usePhoneLayout from '../Analyze/usePhoneLayout';
 
 // The right-docked pinned panel: the list of what the reader has pinned, the
 // two things they can do to a selection of it, and the page's only editing
@@ -56,6 +57,9 @@ export const CLEAR_CONFIRM_LABEL = 'Unpin all books';
 export const COLLAPSE_ARROW = '▶';
 export const EXPAND_ARROW = '◀';
 
+// On a phone the panel has the row to itself, so it fills it.
+const PHONE_PANEL_STYLE = Object.freeze({ flex: '1 1 auto' });
+
 const keyOf = (pin) => `${pin.itemType}:${pin.itemId}`;
 
 const countLabel = (count) => `${count} selected`;
@@ -74,24 +78,31 @@ const succeeded = (result) => result !== false && result !== null;
  * @param isBookScoped  whether `pins` is the book's or every book's. False when
  *                   the page failed to load the book it is scoped to.
  * @param isLoading  what this panel holds is not yet known
+ * @param isCollapsed  shown as the spine; the page holds it, because on a phone
+ *                   the canvas and this panel take turns
+ * @param onCollapsedChange  (isCollapsed) -> the tab or the spine was pressed
  * @param onUnpin    (items) -> usePins.unpinMany
  * @param onClear    () -> usePins.clearPins
  * @param onLink     (pairs) -> useThoughtsData.linkPairs
  * @param onSave     (pin, changes) -> the edit form's save
  * @param onDelete   (pin) -> the edit form's delete
+ * @param onDismissError  () -> the form closed, so its failed write is over
  */
 const PinnedPanel = ({
     pins,
     pinnedElsewhere = 0,
     isBookScoped = true,
     isLoading = false,
+    isCollapsed,
+    onCollapsedChange,
     onUnpin,
     onClear,
     onLink,
     onSave,
     onDelete,
+    onDismissError,
 }) => {
-    const [isCollapsed, setIsCollapsed] = useState(false);
+    const isPhone = usePhoneLayout();
     const [selectedKeys, setSelectedKeys] = useState([]);
     const [editingKey, setEditingKey] = useState(null);
 
@@ -137,7 +148,7 @@ const PinnedPanel = ({
             <button
                 type="button"
                 className="thoughts-spine"
-                onClick={() => setIsCollapsed(false)}
+                onClick={() => onCollapsedChange(false)}
                 aria-label={`Show ${PANEL_LABEL}`}
                 title={`Show ${PANEL_LABEL}`}
             >
@@ -151,7 +162,11 @@ const PinnedPanel = ({
     }
 
     return (
-        <aside className="thoughts-panel" aria-label={PANEL_LABEL}>
+        <aside
+            className="thoughts-panel"
+            aria-label={PANEL_LABEL}
+            style={isPhone ? PHONE_PANEL_STYLE : undefined}
+        >
             <header className="thoughts-panel-header">
                 <h2 className="thoughts-panel-title">{PANEL_LABEL} ({pins.length})</h2>
 
@@ -182,7 +197,7 @@ const PinnedPanel = ({
                 <button
                     type="button"
                     className="thoughts-collapse-tab"
-                    onClick={() => setIsCollapsed(true)}
+                    onClick={() => onCollapsedChange(true)}
                     aria-label={`Hide ${PANEL_LABEL}`}
                     title={`Hide ${PANEL_LABEL}`}
                 >
@@ -247,7 +262,10 @@ const PinnedPanel = ({
                         isEditing={editingKey === keyOf(pin)}
                         onToggleSelect={toggleSelect}
                         onStartEdit={() => setEditingKey(keyOf(pin))}
-                        onCancelEdit={() => setEditingKey(null)}
+                        onCancelEdit={() => {
+                            setEditingKey(null);
+                            onDismissError();
+                        }}
                         onSave={onSave}
                         onDelete={async (deleted) => {
                             if (succeeded(await onDelete(deleted))) {
