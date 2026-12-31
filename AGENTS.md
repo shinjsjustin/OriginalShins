@@ -13,7 +13,8 @@ BibleApp/
 ├── .gitignore
 ├── AGENTS.md                       # ← you are here
 └── src/
-    ├── server.js                   # Express entry point
+    ├── app.js                      # Express app: middleware + route mounts
+    ├── server.js                   # Entry point: makes app.js listen
     ├── db/
     │   ├── db.js                   # MySQL2 pool (promise-based)
     │   ├── schema.sql              # admin table
@@ -109,7 +110,8 @@ BibleApp/
             ├── config/
             │   ├── ProtectedRoute.js   # Redirects to /login if no valid JWT
             │   ├── UnprotectedRoute.js # Redirects to /analyze if logged in
-            │   └── api.js              # fetchJson: Bearer auth + status→message
+            │   ├── api.js              # fetchJson: Bearer auth + status→message; saveNoteError
+            │   └── noteDrafts.js       # Unsaved note text in sessionStorage, per user and note
             └── components/
                 ├── Navbar.js           # Profile icon + dropdown panel
                 ├── Home.js             # Public landing page
@@ -278,12 +280,12 @@ BibleApp/
 4. Protected API calls
    └─ fetch(url, { headers: { Authorization: `Bearer ${token}` } })
       └─ isAuth middleware: jwt.verify(token, JWT_SECRET)
-         ├─ 401 if token missing
-         ├─ 403 if token invalid/expired
+         ├─ 401 if token missing or expired (log in again)
+         ├─ 403 if token otherwise invalid
          └─ sets req.user = decoded payload → next()
 
 5. Logout
-   └─ localStorage.removeItem('token') → navigate('/')
+   └─ localStorage.removeItem('token') + clearAllNoteDrafts() → navigate('/')
 ```
 
 ---
@@ -592,7 +594,7 @@ someone else answers 404 exactly like one that never existed.
 |-------|------|
 | `GET /api/notes?bookId=&chapter=` | Two lists: `notes` (references overlapping this chapter, in the order their anchors appear in the text) and `unreferenced` (notes with no anchor at all, invisible in the scripture panels and reachable only here). Every note carries its complete reference set, so opening the editor needs no further request. |
 | `POST /api/notes` | `{ title?, body?, reference? }`. One endpoint, two creation paths — omit `reference` for a standalone note; include it and the note and its anchor are written in one transaction. |
-| `PATCH /api/notes/:id` | Partial update of `title` and/or `body`. |
+| `PATCH /api/notes/:id` | Partial update of `title` and/or `body`. An optional `updatedAt` answers **409** if the note has changed since (see [Stale saves and drafts](#stale-saves-and-drafts)). |
 | `DELETE /api/notes/:id` | References go with it via `ON DELETE CASCADE`. |
 | `POST /api/notes/:id/references` | Adds an anchor to an existing note. |
 | `DELETE /api/references/:id` | Removes one anchor. The note survives — losing its last reference just makes it standalone again, which is a legal state. |
@@ -655,6 +657,22 @@ optimization: without it, navigating the primary panel to a chapter the note doe
 not touch closes the editor — which is exactly when the verses you want to
 anchor it to come into view, making a note that spans a chapter boundary
 impossible to build through the UI.
+
+### Stale saves and drafts
+
+A save carries the `updatedAt` of the version it began from. If the note has
+changed since, the server writes nothing and answers **409**. Every write moves
+the stamp by at least one second, so two saves in one second cannot both land.
+
+Both note forms (here and the pinned panel on `/thoughts`) keep unsaved text in
+`sessionStorage` through `config/noteDrafts.js`, one draft per user and note,
+with its stamp. Opening the form again restores it, even after an expired login
+(401). Save, Cancel, deleting the note and logging out clear it; a failed write
+keeps it. `saveNoteError` in `config/api.js` words the 401 and 409.
+
+Titles are capped at 255 characters. Note, idea and topic text is capped at
+65,535 **bytes** of UTF-8 (the `TEXT` column limit), and `app.js` accepts JSON
+bodies up to 1mb.
 
 ---
 
@@ -889,6 +907,10 @@ appears. That is one rule with three consequences worth stating outright:
   filtered to the book in scope — see "One book at a time" above.
 - Linking happens between pinned rows rather than on the cards. Two adjacent
   tiers in the panel, select them, press Link.
+
+A note's form stores a draft and sends `updatedAt` with its changed fields
+(see [Stale saves and drafts](#stale-saves-and-drafts)); a 401 on save adds a
+Log in link to the banner. Topic and idea forms do neither.
 
 ### Four hooks, composed by the page
 
@@ -1132,7 +1154,7 @@ exactly as a logged-in request would be. Generate the key with
 - **GET only.** The router ends in a catch-all that answers any other method
   with **405** and `Allow: GET`, so the read key can never reach a write. Later
   routes are added above that catch-all.
-- **`isAuth` is untouched.** The mount in `server.js` sits above the SPA
+- **`isAuth` is untouched.** The mount in `app.js` sits above the SPA
   `app.get('*')`; the key does not work on any other route.
 - **`GET /api/bourne/location`** answers `{ location }`, where `location` is
   `{ bookId, bookName, chapter, savedAt }` for the saved primary passage, or
@@ -1528,7 +1550,7 @@ parameters it receives. Routers take their reads as injected deps
 ### Server side (new API route)
 
 1. Create `src/routes/featureName.js` following the pattern in `src/routes/user.js`
-2. Import and mount it in `src/server.js`:
+2. Import and mount it in `src/app.js`:
    ```js
    const featureRoutes = require('./routes/featureName');
    app.use('/api/feature', isAuth, featureRoutes);   // protected
@@ -1556,7 +1578,7 @@ parameters it receives. Routers take their reads as injected deps
 | `src/routes/auth.js` | `admin` table name | Replace with your actual users table |
 | `src/routes/auth.js` | JWT payload fields | Add/remove to match your user schema |
 | `src/routes/user.js` | `admin` table name + columns | Match your schema |
-| `src/server.js` | route imports | Add new route files as you build features |
+| `src/app.js` | route imports | Add new route files as you build features |
 | `src/client/src/components/Home.js` | Logo, tagline, CTAs | Brand assets |
 | `src/client/src/components/Navbar.js` | SVG icon, nav links | Your profile icon and navigation |
 | `src/client/src/index.css` | `--color-primary` etc. | Your brand color palette |

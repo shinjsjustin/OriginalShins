@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../Navbar';
 import TopBar from './TopBar';
 import TopicIdeaField from '../Bubbles/TopicIdeaField';
@@ -10,6 +11,7 @@ import usePins from './usePins';
 import useThoughtsView from './useThoughtsView';
 import useBooks from '../Analyze/useBooks';
 import useBookScope from './useBookScope';
+import { clearNoteDraft } from '../../config/noteDrafts';
 import '../Styling/Thoughts.css';
 
 // /thoughts — topics, ideas and notes as one canvas, with the pinned panel
@@ -98,6 +100,7 @@ const Thoughts = () => {
         settledBookId,
         error: loadError,
         actionError: dataActionError,
+        needsLogin,
         createTopic,
         createIdea,
         updateTopic,
@@ -209,6 +212,7 @@ const Thoughts = () => {
         const removed = await remove(pin.itemId);
 
         if (removed) {
+            if (pin.itemType === 'note') clearNoteDraft(pin.itemId);
             await unpinMany([pin]);
         }
 
@@ -334,7 +338,10 @@ const Thoughts = () => {
                 )}
 
                 {actionError && (
-                    <p className="thoughts-message thoughts-message--error" role="alert">{actionError}</p>
+                    <p className="thoughts-message thoughts-message--error" role="alert">
+                        {actionError}
+                        {needsLogin && <> <Link to="/login">Log in</Link></>}
+                    </p>
                 )}
 
                 <div className="thoughts-body">

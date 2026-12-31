@@ -10,6 +10,7 @@ import {
     EMPTY_MESSAGE,
     UNSCOPED_MESSAGE,
 } from './PinnedPanel';
+import { readNoteDraft, writeNoteDraft } from '../../config/noteDrafts';
 
 // ─── Creating on this page means pinning ────────────────────────────────────
 //
@@ -99,7 +100,7 @@ const scopedList = (url, kind) => {
 const hydratePin = (pin) => {
     const item = pin.itemType === 'topic'
         ? store.topics.find(topic => topic.id === pin.itemId)
-        : store.ideas.find(idea => idea.id === pin.itemId);
+        : store[`${pin.itemType}s`].find(row => row.id === pin.itemId);
 
     return { ...pin, title: (item || {}).name || (item || {}).title || '' };
 };
@@ -167,6 +168,21 @@ const handleRequest = (url, options = {}) => {
     }
 
     const note = /\/notes\/(\d+)$/.exec(url);
+    if (note && method === 'DELETE') {
+        store.notes = store.notes.filter(row => row.id !== Number(note[1]));
+        return jsonResponse({}, 204);
+    }
+
+    // Refuses a stale stamp, as PATCH /api/notes/:id does.
+    if (note && method === 'PATCH') {
+        const found = store.notes.find(row => row.id === Number(note[1]));
+        if (body.updatedAt !== found.updatedAt) return jsonResponse({ error: 'stale' }, 409);
+
+        const saved = { ...found, ...body, updatedAt: '2026-03-05T13:00:00.000Z' };
+        store.notes = store.notes.map(row => (row.id === found.id ? saved : row));
+        return jsonResponse({ note: saved });
+    }
+
     if (note && method === 'GET') {
         const found = store.notes.find(row => row.id === Number(note[1]));
         if (!found) return jsonResponse({ error: 'not found' }, 404);
@@ -226,6 +242,7 @@ beforeEach(() => {
 afterEach(() => {
     jest.resetAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
 });
 
 // Mounted inside an async act so the load requests, which resolve on the
@@ -827,5 +844,98 @@ describe('scoping the page to one book', () => {
         // The scope is known now, and the controls say so.
         expect(await screen.findByRole('button', { name: '+ Topic' })).toBeEnabled();
         expect(screen.getByRole('button', { name: '+ Idea' })).toBeEnabled();
+    });
+});
+
+describe('editing a pinned note', () => {
+    const BODY = 'Body (markdown)';
+    const STAMP = '2026-03-05T12:00:00.000Z';
+    const EXPIRED = 'Your login expired. Your text is kept in this tab. Log in again and open this note to get it back.';
+    const STALE = 'This note changed on another device. Copy your text, reload the note, then add it back.';
+
+    // An unsigned JWT with an id: drafts are stored per user.
+    const signIn = () => localStorage.setItem('token', [{ alg: 'HS256' }, { id: 7 }]
+        .map(part => btoa(JSON.stringify(part)))
+        .concat('signature')
+        .join('.'));
+
+    const openNoteForm = async () => {
+        fireEvent.mouseOver(within(panel()).getByText('Light first'));
+        await clickButton('Edit Light first');
+    };
+
+    const renderPinnedNote = async () => {
+        signIn();
+        store.notes = [{ id: 9, title: 'Light first', body: 'Order', updatedAt: STAMP }];
+        store.pins = [{ itemType: 'note', itemId: 9 }];
+        await renderThoughts();
+        await openNoteForm();
+    };
+
+    const type = (value) =>
+        fireEvent.change(screen.getByLabelText(BODY), { target: { value } });
+
+    test('a 409 keeps the text, and Cancel then Edit loads the newer note and saves', async () => {
+        await renderPinnedNote();
+        store.notes = [{ ...store.notes[0], body: 'Newer', updatedAt: '2026-03-05T12:30:00.000Z' }];
+
+        type('Mine');
+        await clickButton('Save');
+
+        expect(screen.getByRole('alert')).toHaveTextContent(STALE);
+        expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
+        expect(screen.getByLabelText(BODY)).toHaveValue('Mine');
+
+        await clickButton('Cancel');
+        await openNoteForm();
+        expect(screen.getByLabelText(BODY)).toHaveValue('Newer');
+
+        type('Newer, and mine');
+        await clickButton('Save');
+
+        expect(store.notes[0].body).toBe('Newer, and mine');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('a 401 shows the kept-text message with a Log in link and keeps the draft', async () => {
+        await renderPinnedNote();
+        global.fetch = jest.fn((url, options = {}) => (
+            options.method === 'PATCH'
+                ? jsonResponse({}, 401)
+                : handleRequest(url, options)
+        ));
+
+        type('Mine');
+        await clickButton('Save');
+
+        expect(screen.getByRole('alert')).toHaveTextContent(EXPIRED);
+        expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+        expect(readNoteDraft(9)).toEqual({ title: 'Light first', body: 'Mine', updatedAt: STAMP });
+    });
+
+    test('a successful delete clears the stored draft', async () => {
+        await renderPinnedNote();
+        type('Mine');
+
+        await clickButton('Delete');
+        await clickButton('Delete note');
+
+        expect(store.notes).toEqual([]);
+        expect(readNoteDraft(9)).toBeNull();
+    });
+
+    test('a failed delete keeps the stored draft', async () => {
+        await renderPinnedNote();
+        writeNoteDraft(9, { title: 'Light first', body: 'Mine', updatedAt: STAMP });
+        global.fetch = jest.fn((url, options = {}) => (
+            options.method === 'DELETE'
+                ? jsonResponse({}, 500)
+                : handleRequest(url, options)
+        ));
+
+        await clickButton('Delete');
+        await clickButton('Delete note');
+
+        expect(readNoteDraft(9).body).toBe('Mine');
     });
 });

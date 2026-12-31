@@ -82,6 +82,16 @@ test('PATCH saves the body Analyze sends', async (t) => {
     });
 });
 
+test('PATCH saves the changed-fields body Thoughts sends', async (t) => {
+    await withApp(t, async ({ patch, row }) => {
+        const res = await patch({ body: 'Typed body.', updatedAt: NOW.toISOString() });
+
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(row().body, 'Typed body.');
+        assert.strictEqual(row().title, 'Title');
+    });
+});
+
 test('PATCH with a stale updatedAt answers 409 and writes nothing', async (t) => {
     await withApp(t, async ({ patch, updates }) => {
         const res = await patch({ body: 'late', updatedAt: '2026-03-05T11:00:00.000Z' });

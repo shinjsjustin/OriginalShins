@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchJson } from '../../config/api';
+import { fetchJson, saveNoteError } from '../../config/api';
 import { LINK_HINTS } from './linkRules';
 
 // The Thoughts page's corpus — topics, ideas, and the notes of whichever idea
@@ -291,6 +291,9 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
     const [answers, setAnswers] = useState({ bookId: null, ideaId: null });
     const [error, setError] = useState('');
     const [actionError, setActionError] = useState('');
+    // True when a note save was refused for an expired login, which the page
+    // answers with a way to log in again.
+    const [needsLogin, setNeedsLogin] = useState(false);
     const [revision, setRevision] = useState(0);
     const { passagesByTopicId, loadPassagesFor } = useTopicPassages(revision);
 
@@ -330,14 +333,17 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
     // Every single-request mutation is the same shape: run it, surface any
     // failure as a message the page can show, and on success bump the revision
     // so the whole picture reloads rather than being patched by hand.
-    const run = useCallback(async (operation) => {
+    const run = useCallback(async (operation, onError) => {
         try {
             const result = await operation();
             setActionError('');
+            setNeedsLogin(false);
             setRevision(previous => previous + 1);
             return result;
         } catch (err) {
             setActionError(err.message);
+            setNeedsLogin(false);
+            if (onError) onError(err);
             return null;
         }
     }, []);
@@ -362,7 +368,11 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
 
     const updateNote = useCallback((noteId, changes) => run(
         () => fetchJson(`/notes/${noteId}`, { method: 'PATCH', body: changes })
-            .then(payload => payload.note)
+            .then(payload => payload.note),
+        err => {
+            setActionError(saveNoteError(err));
+            setNeedsLogin(err.status === 401);
+        }
     ), [run]);
 
     const removeTopic = useCallback((topicId) => run(
@@ -398,6 +408,7 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
         const grouped = groupPairs(pairs);
         if (grouped.error) {
             setActionError(grouped.error);
+            setNeedsLogin(false);
             return null;
         }
 
@@ -425,11 +436,15 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
             setRevision(previous => previous + 1);
         }
         setActionError(failure || '');
+        setNeedsLogin(false);
 
         return failure === null ? written : null;
     }, []);
 
-    const dismissActionError = useCallback(() => setActionError(''), []);
+    const dismissActionError = useCallback(() => {
+        setActionError('');
+        setNeedsLogin(false);
+    }, []);
 
     return {
         topics: data.topics,
@@ -447,6 +462,7 @@ const useThoughtsData = (bookId = null, ideaId = null) => {
         settledBookId: answers.bookId,
         error,
         actionError,
+        needsLogin,
         dismissActionError,
         revision,
         createTopic,

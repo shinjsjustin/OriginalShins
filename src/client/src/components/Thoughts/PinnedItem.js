@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJson } from '../../config/api';
+import { readNoteDraft, writeNoteDraft, clearNoteDraft } from '../../config/noteDrafts';
 import ConfirmButton from './ConfirmButton';
 
 // One row of the pinned panel, and — when its pencil is pressed — the form that
@@ -134,6 +135,12 @@ const useItemDetail = (pin) => {
     return { detail, isLoading, error };
 };
 
+// A note's draft carries the stamp of the version it began from, so a save is
+// judged against what the reader actually edited. A stored draft wins over the
+// loaded note.
+const noteDraftFrom = (form, detail, noteId) =>
+    readNoteDraft(noteId) || { ...draftFrom(form, detail), updatedAt: detail.updatedAt };
+
 /**
  * The row, as a form.
  *
@@ -145,30 +152,56 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
     const form = EDIT_FORMS[pin.itemType];
     const { detail, isLoading, error } = useItemDetail(pin);
     const [draft, setDraft] = useState(null);
+    const isNote = pin.itemType === 'note';
+    const { itemId } = pin;
+    // A second submit would carry the stamp the first is about to replace.
+    const isSaving = useRef(false);
 
     useEffect(() => {
-        setDraft(detail === null ? null : draftFrom(form, detail));
-    }, [detail, form]);
+        if (detail === null) {
+            setDraft(null);
+            return;
+        }
+        setDraft(isNote ? noteDraftFrom(form, detail, itemId) : draftFrom(form, detail));
+    }, [detail, form, isNote, itemId]);
 
     // Ids have to be unique across a panel that can hold twenty rows, and the
     // label of a row's Name field must point at that row's input.
     const fieldId = (name) => `pinned-${pin.itemType}-${pin.itemId}-${name}`;
 
+    const handleChange = (name, value) => {
+        const next = { ...draft, [name]: value };
+        setDraft(next);
+        if (isNote) writeNoteDraft(itemId, next);
+    };
+
     const handleSubmit = async (event) => {
         event.preventDefault();
+        if (isSaving.current) return;
 
         const changes = changesIn(draft, detail, form);
         // Nothing was touched. Closing is the honest answer to "save this": the
         // saved state and the typed state already agree.
         if (Object.keys(changes).length === 0) {
+            if (isNote) clearNoteDraft(itemId);
             onCancel();
             return;
         }
 
-        const saved = await onSave(pin, changes);
+        isSaving.current = true;
+        const saved = await onSave(pin, isNote ? { ...changes, updatedAt: draft.updatedAt } : changes);
+        isSaving.current = false;
         if (saved) {
+            if (isNote) clearNoteDraft(itemId);
             onCancel();
         }
+    };
+
+    // Only the form's own Cancel throws the text away. The one on a load
+    // failure leaves it: the reader never saw it.
+    const handleCancel = () => {
+        if (isNote) clearNoteDraft(itemId);
+        onCancel();
     };
 
     if (isLoading || (draft === null && !error)) {
@@ -201,7 +234,7 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
                             className="thoughts-form-textarea"
                             rows={6}
                             value={draft[field.name]}
-                            onChange={event => setDraft({ ...draft, [field.name]: event.target.value })}
+                            onChange={event => handleChange(field.name, event.target.value)}
                         />
                     ) : (
                         <input
@@ -209,7 +242,7 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
                             className="thoughts-form-input"
                             type="text"
                             value={draft[field.name]}
-                            onChange={event => setDraft({ ...draft, [field.name]: event.target.value })}
+                            onChange={event => handleChange(field.name, event.target.value)}
                         />
                     )}
                 </React.Fragment>
@@ -222,7 +255,7 @@ const PinnedItemForm = ({ pin, onSave, onDelete, onCancel }) => {
                 >
                     Save
                 </button>
-                <button type="button" className="thoughts-panel-button" onClick={onCancel}>
+                <button type="button" className="thoughts-panel-button" onClick={handleCancel}>
                     Cancel
                 </button>
                 {/* Delete is asked about twice, and the question names the kind:
