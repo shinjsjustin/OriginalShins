@@ -19,6 +19,7 @@ import useNotes from './useNotes';
 import useActiveNote from './useActiveNote';
 import useSelectedVerses from './useSelectedVerses';
 import { useRestoreLocation, useRecordLocation } from './useSavedLocation';
+import useReadingDay from './useReadingDay';
 import useIdeas from './useIdeas';
 import useChapterIdeas from './useChapterIdeas';
 import { collectChapterIdeas } from './chapterIdeas';
@@ -56,7 +57,7 @@ const Analyze = () => {
     // and the open note — and until that is settled nothing else may touch the
     // URL or the page would race its own defaults into it. See
     // useSavedLocation.js.
-    const { isRestoring } = useRestoreLocation();
+    const { isRestoring, restoredPrimary } = useRestoreLocation();
 
     const { books, isLoading, error } = useBooks();
     const { primary, compare, setPrimary, setCompare } = usePanelPositions(books, isRestoring);
@@ -317,6 +318,14 @@ const Analyze = () => {
         compare,
         noteId: activeNoteId,
         isPaused: isPreparing,
+    });
+
+    // A chapter the page reopens on is read without being moved to, so the
+    // location save above never logs it.
+    useReadingDay({
+        position: primary,
+        restored: restoredPrimary,
+        isPaused: isPreparing || Boolean(error),
     });
 
     const { side, showScrolls, showCompare } = useLeftPanel();

@@ -62,6 +62,8 @@ const handleRequest = (url, options = {}) => {
         return respond({ location: { primary: null, compare: null, noteId: null } });
     }
 
+    if (url.endsWith('/user/reading-days')) return respond(null, 204);
+
     const chapter = /\/chapter\/(\d+)\/(\d+)$/.exec(url);
     if (chapter) {
         const bookId = Number(chapter[1]);

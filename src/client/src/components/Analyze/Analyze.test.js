@@ -313,6 +313,10 @@ const handleRequest = (url, options = {}) => {
         return jsonResponse({ location: store.location });
     }
 
+    if (url.endsWith('/user/reading-days') && method === 'POST') {
+        return noContent();
+    }
+
     const chapter = /\/chapter\/(\d+)\/(\d+)$/.exec(url);
     if (chapter) {
         return jsonResponse(chapterPayload(Number(chapter[1]), Number(chapter[2])));
@@ -2997,5 +3001,56 @@ describe('Reading place on desktop', () => {
         await waitForPanels();
 
         expect(primaryBodyScrolls()).not.toContain(300);
+    });
+});
+
+describe('Recording the reading day', () => {
+    const readingPosts = () => requestsMatching(r => r.url.endsWith('/user/reading-days'));
+    const locationPuts = () => requestsMatching(
+        r => r.method === 'PUT' && r.url.endsWith('/user/location')
+    );
+
+    test('a bare /analyze posts the saved chapter once and saves no location', async () => {
+        store.location = { primary: { bookId: 40, chapter: 2 }, compare: null, noteId: null };
+
+        await renderAnalyze();
+        await waitForPanels();
+
+        expect(readingPosts().map(r => r.body)).toEqual([{ bookId: 40, chapter: 2 }]);
+        expect(locationPuts()).toHaveLength(0);
+    });
+
+    test('returning to the open tab posts the centre chapter and saves no location', async () => {
+        await renderAnalyze('/analyze?l=40.2&r=1.2');
+        await waitForPanels();
+
+        await act(async () => {
+            window.dispatchEvent(new Event('focus'));
+        });
+
+        expect(readingPosts().map(r => r.body)).toEqual([{ bookId: 40, chapter: 2 }]);
+        expect(locationPuts()).toHaveLength(0);
+    });
+
+    test('reloading on the chapter the tab last showed posts it', async () => {
+        const first = await renderAnalyze('/analyze?l=40.2&r=1.2');
+        await waitForPanels();
+        first.unmount();
+
+        await renderAnalyze('/analyze?l=40.2&r=1.2');
+        await waitForPanels();
+
+        expect(readingPosts().map(r => r.body)).toEqual([{ bookId: 40, chapter: 2 }]);
+        expect(locationPuts()).toHaveLength(0);
+    });
+
+    test.each([
+        ['Genesis 1 shown to a new account', '/analyze'],
+        ['a first visit through a link', '/analyze?l=40.2'],
+    ])('posts nothing for %s', async (name, entry) => {
+        await renderAnalyze(entry);
+        await waitForPanels();
+
+        expect(readingPosts()).toHaveLength(0);
     });
 });

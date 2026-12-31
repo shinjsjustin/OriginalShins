@@ -92,3 +92,47 @@ test('PUT location answers 404 and records nothing when the user row is missing'
         assert.strictEqual(inserts(execute).length, 0);
     });
 });
+
+const postReading = (base, body) => fetch(`${base}/api/user/reading-days`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+});
+
+test('POST reading-days logs the chapter on today\'s local date and leaves admin alone', async () => {
+    await withApp(false, async (base, { execute }) => {
+        const res = await postReading(base, { bookId: 43, chapter: 3 });
+        assert.strictEqual(res.status, 204);
+        assert.strictEqual(execute.mock.calls.length, 1);
+        assert.match(execute.mock.calls[0].arguments[0], INSERT);
+        assert.deepStrictEqual(execute.mock.calls[0].arguments[1], [USER_ID, '2026-03-05', 43, 3]);
+    });
+});
+
+test('POST reading-days dates the reading in the reading time zone', async () => {
+    await withApp(false, async (base, { execute }) => {
+        process.env.READING_TIME_ZONE = 'Pacific/Auckland';
+        test.mock.timers.setTime(new Date('2026-03-05T20:00:00Z').getTime());
+        await postReading(base, { bookId: 43, chapter: 3 });
+        assert.strictEqual(inserts(execute)[0].arguments[1][1], '2026-03-06');
+    });
+});
+
+test('POST reading-days answers 400 for a bad body and writes nothing', async () => {
+    const bad = [{}, [], { bookId: 0, chapter: 1 }, { bookId: 43 }, { bookId: 43, chapter: 151 }];
+    await withApp(false, async (base, { execute }) => {
+        for (const body of bad) {
+            const res = await postReading(base, body);
+            assert.strictEqual(res.status, 400, JSON.stringify(body));
+        }
+        assert.strictEqual(execute.mock.calls.length, 0);
+    });
+});
+
+test('POST reading-days answers 500 and logs when the write fails', async () => {
+    await withApp(true, async (base, { errors }) => {
+        const res = await postReading(base, { bookId: 43, chapter: 3 });
+        assert.strictEqual(res.status, 500);
+        assert.strictEqual(errors.mock.calls.length, 1);
+    });
+});

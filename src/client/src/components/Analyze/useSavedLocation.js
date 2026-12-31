@@ -27,8 +27,9 @@ import {
 /**
  * Sends the page back where it was left, when the URL does not say otherwise.
  *
- * Returns `{ isRestoring }`, which is true from mount until the question is
- * settled one way or the other. The caller must hold off anything that writes
+ * Returns `{ isRestoring, restoredPrimary }`. `restoredPrimary` is the saved
+ * primary passage once it has been applied, else null. `isRestoring` is true
+ * from mount until the question is settled one way or the other. The caller must hold off anything that writes
  * the query string while it is true — usePanelPositions normalizes a bare URL
  * into a shareable one, and the two writing in the same pass would leave
  * whichever ran last in charge.
@@ -50,6 +51,7 @@ export const useRestoreLocation = () => {
     // whenever the URL changes, and an effect depending on it would abort its
     // own request the first time a panel moved.
     const [pending, setPending] = useState(null);
+    const [restoredPrimary, setRestoredPrimary] = useState(null);
 
     useEffect(() => {
         if (urlNamesLocation) return undefined;
@@ -88,6 +90,7 @@ export const useRestoreLocation = () => {
 
         setSearchParams(toSearchParams(pending, initialParams), { replace: true });
         setPending(null);
+        setRestoredPrimary(pending.primary);
 
         // Only now. `isRestoring` is what holds the URL still for the write
         // above, so releasing it any earlier would let the normalizer put the
@@ -95,7 +98,7 @@ export const useRestoreLocation = () => {
         setIsRestoring(false);
     }, [pending, initialParams, setSearchParams]);
 
-    return { isRestoring };
+    return { isRestoring, restoredPrimary };
 };
 
 /**

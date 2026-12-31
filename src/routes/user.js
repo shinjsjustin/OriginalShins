@@ -1,12 +1,20 @@
 const express = require('express');
 const db = require('../db/db');
 
-const { parseLocation } = require('../lib/locationInput');
+const { parseLocation, parsePosition } = require('../lib/locationInput');
 const { findLocation, saveLocation } = require('../lib/location');
 const { recordReadingDay } = require('../lib/readingDays');
 const { localDate, readingTimeZone } = require('../lib/readingDay');
 
 const router = express.Router();
+
+// The reader's local day is the server's to decide, so every log goes through here.
+const logReading = (userId, { bookId, chapter }) =>
+    recordReadingDay(userId, {
+        readOn: localDate(new Date(), readingTimeZone()),
+        bookId,
+        chapter,
+    });
 
 // GET /api/user/me
 // Returns the profile of the currently authenticated user.
@@ -83,11 +91,7 @@ router.put('/location', async (req, res) => {
         const { primary } = parsed.value;
         if (primary !== null) {
             try {
-                await recordReadingDay(req.user.id, {
-                    readOn: localDate(new Date(), readingTimeZone()),
-                    bookId: primary.bookId,
-                    chapter: primary.chapter,
-                });
+                await logReading(req.user.id, primary);
             } catch (err) {
                 console.error('PUT /api/user/location reading day error:', err);
             }
@@ -98,6 +102,26 @@ router.put('/location', async (req, res) => {
         res.status(200).json({ location: parsed.value });
     } catch (err) {
         console.error('PUT /api/user/location error:', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/user/reading-days — { bookId, chapter }
+// Logs a chapter the page reopened on. It leaves the saved location alone,
+// which another device may have moved on since.
+router.post('/reading-days', async (req, res) => {
+    // The body parser always leaves an object or array here, never the null
+    // parsePosition would accept.
+    const parsed = parsePosition('body', req.body);
+    if (parsed.error) {
+        return res.status(400).json({ error: parsed.error });
+    }
+
+    try {
+        await logReading(req.user.id, parsed.value);
+        res.status(204).end();
+    } catch (err) {
+        console.error('POST /api/user/reading-days error:', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
