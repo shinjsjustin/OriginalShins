@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { clearAllNoteDrafts } from '../../config/noteDrafts';
 import '../Styling/Home.css';
 
 const Logout = () => {
@@ -7,6 +8,7 @@ const Logout = () => {
 
     const handleLogout = () => {
         localStorage.removeItem('token');
+        clearAllNoteDrafts();
         navigate('/');
     };
 
