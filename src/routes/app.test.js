@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 // Set before the app loads so dotenv, which never overrides, leaves it alone.
@@ -25,7 +26,18 @@ const SCROLL_KEY = 'scr_app_test';
 const LEVEL_SELECT = /^\s*SELECT access_level FROM admin/;
 let accessLevel = 1;
 
+const EMAIL = 'a@b.test';
+const PASSWORD = 'right horse';
+const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 4);
+const PROFILE = { id: USER_ID, name: 'A', email: EMAIL };
+
 const fakeQuery = async (sql, params) => {
+    if (/FROM admin WHERE email/.test(sql)) {
+        return [[{ ...PROFILE, password: PASSWORD_HASH, access_level: accessLevel }]];
+    }
+    if (/SELECT id, name, email, access_level FROM admin/.test(sql)) {
+        return [[{ ...PROFILE, access_level: accessLevel }]];
+    }
     if (LEVEL_SELECT.test(sql)) return [[{ access_level: accessLevel }]];
     if (/FROM api_keys\s+JOIN admin/.test(sql)) {
         return [accessLevel >= params[1] ? [{ id: 3, user_id: USER_ID }] : []];
@@ -168,6 +180,21 @@ test('a level 1 account reads and writes through the app', async () => {
     await withApp(async (send, { execute }) => {
         assert.strictEqual((await send('GET', '/api/notes/1')).status, 200);
         assert.strictEqual((await send('POST', '/api/notes', { body: 'hi' })).status, 201);
+        assert.strictEqual(writtenTo(execute, /INSERT INTO notes/)[2], 'hi');
+    });
+});
+
+test('a level 1 account logs in and its token reads its profile and saves a note', async () => {
+    await withApp(async (send, { execute }) => {
+        const login = await send('POST', '/api/auth/login', { email: EMAIL, password: PASSWORD });
+        assert.strictEqual(login.status, 200);
+        const { token } = await login.json();
+
+        const me = await send('GET', '/api/user/me', undefined, token);
+        assert.strictEqual(me.status, 200);
+        assert.deepStrictEqual(await me.json(), { ...PROFILE, access_level: 1 });
+
+        assert.strictEqual((await send('POST', '/api/notes', { body: 'hi' }, token)).status, 201);
         assert.strictEqual(writtenTo(execute, /INSERT INTO notes/)[2], 'hi');
     });
 });
