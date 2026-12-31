@@ -92,9 +92,21 @@ const parseCreateNote = (payload) => {
     return ok({ title: title.value, body: body.value, reference: reference.value });
 };
 
+// The stamp a client echoes back, so it must be exactly the string it was sent.
+const parseStamp = (value) => {
+    if (value === undefined) {
+        return ok(undefined);
+    }
+    const stamp = new Date(typeof value === 'string' ? value : NaN);
+    return !Number.isNaN(stamp.getTime()) && stamp.toISOString() === value
+        ? ok(stamp)
+        : fail('updatedAt must be an ISO date string');
+};
+
 // PATCH /api/notes/:id — a partial update. Only the fields actually present are
 // written, and a patch that names no known field is an error rather than a
-// silent no-op.
+// silent no-op. `updatedAt` is a precondition, not a field, so it is returned
+// apart from the changes.
 const parseUpdateNote = (payload) => {
     if (!isPlainObject(payload)) {
         return fail('request body must be a JSON object');
@@ -118,7 +130,10 @@ const parseUpdateNote = (payload) => {
         return fail('request body must contain at least one of: title, body');
     }
 
-    return ok(changes);
+    const updatedAt = parseStamp(payload.updatedAt);
+    if (updatedAt.error) return updatedAt;
+
+    return ok({ changes, updatedAt: updatedAt.value });
 };
 
 // PUT /api/notes/:id/ideas — { ideaIds: [...] }, the complete link set. An

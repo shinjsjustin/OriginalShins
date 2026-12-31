@@ -8,8 +8,17 @@ const db = require('../db/db');
 const { findReferencesForNotes, withFirstReferences } = require('./references');
 const { findIdeasForNotes } = require('./ideas');
 const { findTopicsForNotes } = require('./topics');
+const { inTransaction } = require('./ordering');
 
 const NOTE_COLUMNS = 'id, title, body, sort_order, created_at, updated_at';
+
+// Why updateNote wrote nothing.
+const NOTE_MISSING = 'missing';
+const NOTE_STALE = 'stale';
+
+// updated_at holds whole seconds, so two saves in one second would share a
+// stamp and the second could overwrite the first unnoticed.
+const NEXT_STAMP = 'GREATEST(CURRENT_TIMESTAMP, updated_at + INTERVAL 1 SECOND)';
 
 const toNote = (row, references = [], ideas = [], topics = []) => ({
     id: row.id,
@@ -159,23 +168,34 @@ const insertNote = async (connection, userId, { title, body }) => {
     return result.insertId;
 };
 
-// Writes only the fields the patch named. Returns false when the note does not
-// exist or belongs to someone else — the two are indistinguishable by design.
-const updateNote = async (userId, noteId, changes) => {
+// Writes only the fields the patch named, and only if the row still carries
+// `updatedAt` when the caller sent one. The row lock keeps it from moving
+// between that check and the write. Returns null on success. A note that does
+// not exist and one belonging to someone else are both NOTE_MISSING by design.
+const updateNote = (userId, noteId, changes, updatedAt) => inTransaction(async (connection) => {
+    const [rows] = await connection.execute(
+        `SELECT ${NOTE_COLUMNS} FROM notes WHERE id = ? AND user_id = ? FOR UPDATE`,
+        [noteId, userId]
+    );
+
+    if (rows.length === 0) {
+        return NOTE_MISSING;
+    }
+    if (updatedAt && rows[0].updated_at.getTime() !== updatedAt.getTime()) {
+        return NOTE_STALE;
+    }
+
     const fields = Object.keys(changes);
     const assignments = fields.map(field => `${field} = ?`).join(', ');
     const values = fields.map(field => changes[field]);
 
-    const [result] = await db.execute(
-        `UPDATE notes SET ${assignments} WHERE id = ? AND user_id = ?`,
+    await connection.execute(
+        `UPDATE notes SET ${assignments}, updated_at = ${NEXT_STAMP} WHERE id = ? AND user_id = ?`,
         [...values, noteId, userId]
     );
 
-    // affectedRows counts every matched row, so re-saving an unchanged note
-    // still reports success. changedRows would report a miss instead, which the
-    // caller would surface as a 404 for a note that plainly exists.
-    return result.affectedRows > 0;
-};
+    return null;
+});
 
 // Child note_references rows go with it via ON DELETE CASCADE.
 const removeNote = async (userId, noteId) => {
@@ -197,6 +217,8 @@ const noteExistsForUser = async (userId, noteId) => {
 };
 
 module.exports = {
+    NOTE_MISSING,
+    NOTE_STALE,
     toNote,
     findNoteById,
     findNotesByIds,

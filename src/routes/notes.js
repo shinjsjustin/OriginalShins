@@ -16,6 +16,8 @@ const { removePinsForItem } = require('../lib/pins');
 const { clearSavedNote } = require('../lib/location');
 const { findReferencesOverlappingChapter, insertReference } = require('../lib/references');
 const {
+    NOTE_MISSING,
+    NOTE_STALE,
     findNoteById,
     findNotesByIds,
     findUnreferencedNotes,
@@ -29,6 +31,9 @@ const { TREE_SPECS, moveMember, inTransaction } = require('../lib/ordering');
 const { respondToOrderingError } = require('./orderingErrors');
 
 const router = express.Router();
+
+const STALE_NOTE_MESSAGE =
+    'This note changed on another device. Copy your text, reload the note, then add it back.';
 
 // Mounted behind isAuth, so req.user is always populated and every handler
 // below takes its user id from the token rather than from the request.
@@ -191,7 +196,9 @@ router.post('/', async (req, res) => {
     }
 });
 
-// PATCH /api/notes/:id — partial update of title and/or body.
+// PATCH /api/notes/:id — partial update of title and/or body. An optional
+// updatedAt, as the client last received it, refuses the save with 409 when the
+// note has changed since.
 router.patch('/:id', async (req, res) => {
     const noteId = parseRowId(req.params.id);
     if (noteId === null) {
@@ -204,9 +211,13 @@ router.patch('/:id', async (req, res) => {
     }
 
     try {
-        const updated = await updateNote(req.user.id, noteId, parsed.value);
-        if (!updated) {
+        const { changes, updatedAt } = parsed.value;
+        const problem = await updateNote(req.user.id, noteId, changes, updatedAt);
+        if (problem === NOTE_MISSING) {
             return res.status(404).json({ error: 'Note not found' });
+        }
+        if (problem === NOTE_STALE) {
+            return res.status(409).json({ error: STALE_NOTE_MESSAGE });
         }
 
         const note = await findNoteById(req.user.id, noteId);
