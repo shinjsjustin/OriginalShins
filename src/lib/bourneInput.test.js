@@ -62,6 +62,13 @@ test('parseNotesQuery returns every parsed field', () => {
     assert.equal(parseNotesQuery({ limit: '1' }).value.limit, 1);
 });
 
+test('parseNotesQuery accepts an offset of 4294967295 and refuses anything above it', () => {
+    assert.equal(parseNotesQuery({ offset: '4294967295' }).value.offset, 4294967295);
+    for (const offset of ['4294967296', '9'.repeat(400)]) {
+        assert.deepEqual(parseNotesQuery({ offset }), { error: 'offset must be between 0 and 4294967295' });
+    }
+});
+
 test('parseNotesQuery rejects out-of-range, malformed, orphaned and repeated params', () => {
     const bad = [
         { chapter: '3' },

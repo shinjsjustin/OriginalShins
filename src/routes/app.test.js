@@ -174,6 +174,41 @@ test('a topic name is still limited by characters, not bytes', async () => {
     });
 });
 
+for (const path of ['/api/nope', '/api']) {
+    test(`GET ${path} answers a JSON 404`, async () => {
+        const logged = test.mock.method(console, 'error', () => {});
+        try {
+            await withApp(async (send) => {
+                const res = await send('GET', path);
+
+                assert.strictEqual(res.status, 404);
+                assert.deepStrictEqual(await res.json(), { error: 'Endpoint not found' });
+            });
+        } finally {
+            logged.mock.restore();
+        }
+    });
+}
+
+test('page paths outside /api still reach the React catch-all', async () => {
+    // The build is not there under test, so record which file would be sent.
+    const sendFile = test.mock.method(app.response, 'sendFile', function (file) {
+        this.send(file);
+    });
+    try {
+        await withApp(async (send) => {
+            for (const path of ['/analyze', '/apiary']) {
+                const res = await send('GET', path);
+
+                assert.strictEqual(res.status, 200, path);
+                assert.match(await res.text(), /client\/build\/index\.html$/);
+            }
+        });
+    } finally {
+        sendFile.mock.restore();
+    }
+});
+
 const DENIED = { message: 'Access denied', code: 'access_denied' };
 
 test('a level 1 account reads and writes through the app', async () => {

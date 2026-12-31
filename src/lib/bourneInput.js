@@ -3,7 +3,7 @@
 // Same { value } / { error } result as the other *Input modules. `today` is
 // passed in as a local YYYY-MM-DD so the default window is deterministic.
 const { fail, ok } = require('./textInput');
-const { MAX_BOOK_ID, MAX_CHAPTER_NUMBER, parsePositiveInt } = require('./params');
+const { MAX_BOOK_ID, MAX_CHAPTER_NUMBER, MAX_ROW_ID, parsePositiveInt } = require('./params');
 
 const DEFAULT_HISTORY_DAYS = 30;
 const MAX_HISTORY_DAYS = 366;
@@ -42,7 +42,9 @@ const readParam = (query, name, parse, description) => {
 };
 
 const asDay = (raw) => (typeof raw === 'string' && dayNumber(raw) !== null ? raw : null);
-const asOffset = (raw) => (typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : null);
+const asOffset = (raw) => (
+    typeof raw === 'string' && /^\d+$/.test(raw) && Number(raw) <= MAX_ROW_ID ? Number(raw) : null
+);
 
 const parseHistoryQuery = (query, today) => {
     const to = readParam(query, 'to', asDay, 'a YYYY-MM-DD date');
@@ -72,7 +74,7 @@ const parseNotesQuery = (query) => {
     if (chapter.error) return chapter;
     const limit = readParam(query, 'limit', (raw) => parsePositiveInt(raw, MAX_NOTES_LIMIT), `between 1 and ${MAX_NOTES_LIMIT}`);
     if (limit.error) return limit;
-    const offset = readParam(query, 'offset', asOffset, '0 or more');
+    const offset = readParam(query, 'offset', asOffset, `between 0 and ${MAX_ROW_ID}`);
     if (offset.error) return offset;
 
     if (chapter.value !== undefined && book.value === undefined) {

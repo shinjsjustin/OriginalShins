@@ -183,6 +183,23 @@ test('GET /notes answers 400 for bad params without reading', async () => {
     });
 });
 
+test('GET /notes refuses an offset over 4294967295 without reading and accepts that offset', async () => {
+    const offsets = [];
+    const deps = {
+        findNotesForBourne: async (id, args) => { offsets.push(args.offset); return { notes: [], hasMore: false }; },
+    };
+    await withServer(deps, async (base) => {
+        const over = await fetch(`${base}/api/bourne/notes?offset=4294967296`, bearer(KEY));
+        assert.strictEqual(over.status, 400);
+        assert.deepStrictEqual(await over.json(), { error: 'offset must be between 0 and 4294967295' });
+        assert.deepStrictEqual(offsets, []);
+
+        const atMax = await fetch(`${base}/api/bourne/notes?offset=4294967295`, bearer(KEY));
+        assert.strictEqual(atMax.status, 200);
+        assert.deepStrictEqual(offsets, [4294967295]);
+    });
+});
+
 test('GET /history and /notes answer 500 when the read throws, 401 without the key', async () => {
     const deps = {
         findReadingHistory: async () => { throw new Error('db down'); },

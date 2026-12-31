@@ -33,6 +33,8 @@ const router = express.Router();
 // rather than passing the server's own words through (see config/api.js).
 const CROSS_BOOK_STATUS = 422;
 
+const CROSS_BOOK = 'cross-book';
+
 const CROSS_BOOK_MESSAGE = 'A topic and an idea can only be linked when they are in the same book.';
 
 // Mounted behind isAuth, so req.user is always populated and every handler
@@ -372,13 +374,18 @@ router.put('/:id/topic', async (req, res) => {
     }
 
     try {
-        const result = await inTransaction(connection => moveMember(
-            connection,
-            TREE_SPECS.ideasInTopic,
-            req.user.id,
-            ideaId,
-            parsed.value
-        ));
+        const { toContainerId } = parsed.value;
+        const result = await inTransaction(async (connection) => {
+            const destination = toContainerId === null ? [] : [toContainerId];
+            if (await hasTopicOutsideIdeaBook(connection, req.user.id, ideaId, destination)) {
+                return { error: CROSS_BOOK };
+            }
+            return moveMember(connection, TREE_SPECS.ideasInTopic, req.user.id, ideaId, parsed.value);
+        });
+
+        if (result.error === CROSS_BOOK) {
+            return res.status(CROSS_BOOK_STATUS).json({ error: CROSS_BOOK_MESSAGE });
+        }
 
         if (result.error) {
             return respondToOrderingError(res, result.error, { container: 'Topic', member: 'Idea' });

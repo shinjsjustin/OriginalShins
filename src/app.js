@@ -107,6 +107,15 @@ app.use('/api/agent', createAgentRouter());
 // TODO: Add more protected route groups here:
 //   app.use('/api/items', isAuth, itemRoutes);
 
+const notFound = (req, res) => {
+    console.error(`404: ${req.method} ${req.originalUrl}`);
+    res.status(404).json({ error: 'Endpoint not found' });
+};
+
+// Anything left under /api is unknown; without this an unknown GET would get
+// the React page from the catch-all below.
+app.use('/api', notFound);
+
 // ── Serve the built React app in production ──────────────────────────────────
 // During development `npm run dev` runs the React dev server separately.
 app.use(express.static(path.join(__dirname, 'client/build')));
@@ -117,9 +126,6 @@ app.get('*', (req, res) => {
 });
 
 // ── 404 handler ──────────────────────────────────────────────────────────────
-app.use((req, res) => {
-    console.error(`404: ${req.method} ${req.url}`);
-    res.status(404).json({ error: 'Endpoint not found' });
-});
+app.use(notFound);
 
 module.exports = app;
